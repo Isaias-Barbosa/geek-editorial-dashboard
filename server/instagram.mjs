@@ -31,7 +31,7 @@ function absoluteMediaUrl(value) {
 function assertPublicHttps(value, label) {
   const resolved = absoluteMediaUrl(value);
   if (!resolved) {
-    throw new PublishError(`${label} precisa ser uma URL pública HTTPS. Configure PUBLIC_MEDIA_BASE_URL ou informe a URL completa.`, 400, 'invalid_media_url');
+    throw new PublishError(`${label} precisa ser uma URL pública HTTPS. Envie o arquivo na aba Arte e configure PUBLIC_MEDIA_BASE_URL com a URL pública deste painel.`, 400, 'invalid_media_url');
   }
   let parsed;
   try {

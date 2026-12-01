@@ -236,3 +236,25 @@ export async function loadInstagramStatus() {
   const payload = await request<{ instagram: InstagramStatus }>('/api/instagram');
   return payload.instagram;
 }
+
+export type UploadedMedia = {
+  id: string;
+  filename: string | null;
+  mimeType: string;
+  byteSize: number;
+  path: string;
+  url: string;
+  publishable: boolean;
+};
+
+export async function uploadMedia(file: File) {
+  const payload = await request<{ media: UploadedMedia }>('/api/media', {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  return payload.media;
+}

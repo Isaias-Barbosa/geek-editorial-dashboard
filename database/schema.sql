@@ -60,6 +60,16 @@ CREATE TABLE IF NOT EXISTS content_items (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Bytes das mídias enviadas pelo painel. O servidor expõe em GET /media/:id.
+CREATE TABLE IF NOT EXISTS media_files (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  filename TEXT,
+  mime_type TEXT NOT NULL,
+  byte_size INTEGER NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS content_sources (
   content_item_id UUID NOT NULL REFERENCES content_items(id) ON DELETE CASCADE,
   source_item_id UUID NOT NULL REFERENCES source_items(id) ON DELETE RESTRICT,
@@ -84,3 +94,4 @@ CREATE INDEX IF NOT EXISTS source_items_published_at_idx ON source_items (publis
 CREATE INDEX IF NOT EXISTS source_items_relevance_idx ON source_items (relevance_score DESC, published_at DESC);
 CREATE INDEX IF NOT EXISTS content_items_status_scheduled_at_idx ON content_items (status, scheduled_at);
 CREATE INDEX IF NOT EXISTS content_items_auto_publish_idx ON content_items (status, auto_publish, scheduled_at);
+CREATE INDEX IF NOT EXISTS media_files_created_at_idx ON media_files (created_at DESC);

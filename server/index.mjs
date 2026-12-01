@@ -4,6 +4,15 @@ import express from 'express';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
 import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
+import {
+  absoluteMediaUrl,
+  loadMedia,
+  mediaError,
+  mediaMaxMb,
+  mediaPublishable,
+  normalizeMimeType,
+  saveMedia,
+} from './media.mjs';
 import { ensureSchema } from './migrate.mjs';
 import {
   createContentItem,
@@ -102,6 +111,11 @@ app.get('/api/health', (_request, response) => {
     status: 'ok',
     databaseConfigured,
     instagram: instagramStatus(),
+    media: {
+      maxUploadMb: mediaMaxMb,
+      publishable: mediaPublishable,
+      publicBaseUrlConfigured: mediaPublishable,
+    },
     autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
   });
 });
@@ -346,7 +360,65 @@ app.get('/api/instagram', (_request, response) => {
   response.json({ instagram: instagramStatus() });
 });
 
+const mediaBody = express.raw({ type: () => true, limit: `${mediaMaxMb}mb` });
+
+app.post('/api/media', mediaBody, async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  const buffer = Buffer.isBuffer(request.body) ? request.body : null;
+  if (!buffer || buffer.length === 0) {
+    return response.status(400).json({ error: 'Envie o arquivo no corpo da requisição.' });
+  }
+  const mimeType = normalizeMimeType(request.headers['content-type']);
+  const problem = mediaError(mimeType, buffer.length);
+  if (problem) return response.status(415).json({ error: problem });
+  try {
+    const media = await saveMedia({
+      buffer,
+      mimeType,
+      filename: request.headers['x-file-name'],
+    });
+    response.status(201).json({
+      media: {
+        ...media,
+        url: absoluteMediaUrl(media.path),
+        publishable: mediaPublishable,
+      },
+    });
+  } catch (error) {
+    console.error('[mídia] falha ao salvar:', error);
+    response.status(500).json({ error: 'Não foi possível salvar o arquivo no banco.' });
+  }
+});
+
+// Rota pública de propósito: a Meta precisa baixar a mídia sem autenticação.
+app.get('/media/:file', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).send('Banco de dados não configurado.');
+  const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.[a-z0-9]+)?$/i.exec(request.params.file);
+  if (!match) return response.status(404).end();
+  try {
+    const media = await loadMedia(match[1]);
+    if (!media) return response.status(404).end();
+    const etag = `"${media.id}"`;
+    if (request.headers['if-none-match'] === etag) return response.status(304).end();
+    response.set({
+      'Content-Type': media.mimeType,
+      'Content-Length': String(media.buffer.length),
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'ETag': etag,
+      'Content-Disposition': media.filename ? `inline; filename="${media.filename.replace(/"/g, '')}"` : 'inline',
+      'Access-Control-Allow-Origin': '*',
+    });
+    response.send(media.buffer);
+  } catch (error) {
+    console.error('[mídia] falha ao ler:', error);
+    response.status(500).end();
+  }
+});
+
 app.use((error, _request, response, _next) => {
+  if (error?.type === 'entity.too.large') {
+    return response.status(413).json({ error: `Arquivo grande demais. O limite deste servidor é ${mediaMaxMb} MB.` });
+  }
   console.error(error);
   response.status(500).json({ error: 'Erro inesperado no servidor.' });
 });

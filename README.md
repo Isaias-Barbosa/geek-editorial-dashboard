@@ -54,7 +54,8 @@ Preencha no `.env`:
 INSTAGRAM_USER_ID=...
 INSTAGRAM_ACCESS_TOKEN=...
 INSTAGRAM_GRAPH_VERSION=v23.0
-PUBLIC_MEDIA_BASE_URL=https://seu-dominio.com
+PUBLIC_MEDIA_BASE_URL=https://seu-dominio-publico.com
+MEDIA_MAX_MB=20
 ```
 
 Requisitos da Meta:
@@ -62,7 +63,24 @@ Requisitos da Meta:
 - conta profissional (criador ou empresa) vinculada a uma página do Facebook;
 - app com permissões de conteúdo e token de longa duração;
 - imagem em URL pública HTTPS, sem login, ou vídeo MP4 público para Reels;
-- `PUBLIC_MEDIA_BASE_URL` serve para transformar caminhos relativos em URL absoluta.
+- `PUBLIC_MEDIA_BASE_URL` **não é a URL do Neon**: é a origem pública HTTPS deste servidor.
+
+### Mídia no Neon
+
+O Neon é um Postgres gerenciado. Ele guarda os bytes na tabela `media_files`, mas não expõe arquivos por HTTP. Quem serve a mídia é este projeto, pela rota pública `GET /media/:id` — pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
+
+Fluxo:
+
+1. Na aba **Arte**, envie a imagem (JPG, PNG ou WebP até 8 MB) ou o vídeo do Reel (MP4/MOV).
+2. O painel salva os bytes em `media_files` e grava no item o caminho relativo `/media/<id>.<ext>`.
+3. A Meta exige URL absoluta. Defina `PUBLIC_MEDIA_BASE_URL` com a origem pública deste painel e reinicie o servidor.
+
+Enquanto o painel rodar apenas em `localhost`, a Meta não alcança a mídia. Duas saídas:
+
+- **Túnel HTTPS para testar:** instale o cloudflared (`winget install --id Cloudflare.cloudflared`), rode `cloudflared tunnel --url http://localhost:3001` e use a URL `https://...trycloudflare.com` em `PUBLIC_MEDIA_BASE_URL`.
+- **Deploy de verdade:** publique o servidor (Render, Railway, Fly.io ou uma VPS) e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
+
+A rota guarda os arquivos no Postgres, o que é ótimo para capas. Para Reels grandes, prefira Cloudflare R2, Amazon S3 ou Supabase Storage e cole a URL pública. A rota `/media/:id` é pública por design: quem tiver o UUID consegue acessar o arquivo.
 
 Sem essas variáveis o painel continua funcionando em **modo manual**: gera legenda e arte, mas a publicação é feita por você no Instagram.
 
@@ -97,6 +115,7 @@ server/relevance.mjs    pontuação de afinidade das manchetes
 server/repository.mjs   acesso ao Neon
 server/migrate.mjs      migrações incrementais
 server/studio.mjs       geração de copy, roteiro e prompt
+server/media.mjs        upload e leitura das mídias no Neon
 server/instagram.mjs    Graph API e publicação
 src/components          radar, calendário, estúdio e métricas
 database/schema.sql     instalação limpa do banco

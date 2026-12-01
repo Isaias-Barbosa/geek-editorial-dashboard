@@ -74,6 +74,8 @@ nav { display: grid; gap: 6px; }
 .image-preview { margin-top: 9px; }
 .image-preview img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; border: 1px solid #3a3442; }
 .image-preview small { display: block; color: #8f8a98; font-size: 9px; margin-top: 5px; }
+.media-file { padding: 7px; font-size: 10px; }
+.media-file::file-selector-button { background: #34303d; border: 1px solid #4a4353; border-radius: 6px; color: #e8e5eb; cursor: pointer; font-size: 10px; font-weight: 700; margin-right: 8px; padding: 5px 8px; }
 .toggle-row { display: flex; gap: 10px; padding: 14px; border: 1px solid #332e3b; border-radius: 10px; background: #201e27; margin: 14px 0; cursor: pointer; }
 .toggle-row input { margin-top: 3px; accent-color: #ff967b; }
 .toggle-row span { display: grid; gap: 4px; font-size: 12px; }

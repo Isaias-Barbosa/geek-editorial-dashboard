@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uploadMedia } from '../api';
 import type { ContentItem, ContentStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
@@ -57,6 +58,8 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
   const canPublish = status === 'Agendado' || status === 'Falhou';
   const isPublished = status === 'Publicado';
   const hasImage = Boolean(imageUrl.trim());
+  const hasVideo = Boolean(videoUrl.trim());
+  const hasMedia = item.format === 'Reel' ? hasVideo : hasImage;
 
   function fields(): ProductionFields {
     return {
@@ -120,6 +123,26 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
         : 'Agendado. A publicação será manual no horário.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Não foi possível agendar.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleUpload(kind: 'image' | 'video', file: File) {
+    setBusy(`upload-${kind}`);
+    setMessage('Enviando arquivo para o Neon…');
+    try {
+      const uploaded = await uploadMedia(file);
+      const nextImage = kind === 'image' ? uploaded.path : imageUrl;
+      const nextVideo = kind === 'video' ? uploaded.path : videoUrl;
+      if (kind === 'image') setImageUrl(nextImage);
+      else setVideoUrl(nextVideo);
+      await onSave(item!.id, { ...fields(), imageUrl: nextImage, videoUrl: nextVideo });
+      setMessage(uploaded.publishable
+        ? 'Arquivo enviado e salvo. A Meta já consegue baixar esta mídia.'
+        : 'Arquivo salvo no Neon. Falta configurar PUBLIC_MEDIA_BASE_URL com a URL pública deste painel para a Meta conseguir baixar a mídia.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.');
     } finally {
       setBusy(null);
     }
@@ -294,9 +317,39 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
               </div>
             ) : null}
 
+            <label className="editor-label" htmlFor="upload-image">Ou envie a imagem para o Neon</label>
+            <input
+              accept="image/jpeg,image/png,image/webp"
+              className="editor-input media-file"
+              disabled={busy === 'upload-image'}
+              id="upload-image"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void handleUpload('image', file);
+              }}
+              type="file"
+            />
+            <p className="field-hint">JPG, PNG ou WebP até 8 MB. O arquivo fica em media_files e é servido em /media/…</p>
+
             <label className="editor-label" htmlFor="studio-video">URL pública do vídeo (Reels)</label>
             <input className="editor-input" id="studio-video" onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/reel.mp4" value={videoUrl} />
             <p className="field-hint">Obrigatório apenas para publicar Reels pelo painel.</p>
+
+            <label className="editor-label" htmlFor="upload-video">Ou envie o vídeo do Reel para o Neon</label>
+            <input
+              accept="video/mp4,video/quicktime"
+              className="editor-input media-file"
+              disabled={busy === 'upload-video'}
+              id="upload-video"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) void handleUpload('video', file);
+              }}
+              type="file"
+            />
+            <p className="field-hint">MP4 ou MOV. Para arquivos grandes, prefira uma URL pública de armazenamento.</p>
 
             <div className="production-plan">
               <p className="eyebrow">DIREITOS DE IMAGEM</p>
@@ -347,7 +400,7 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
               ) : null}
             </div>
 
-            {!hasImage && instagram?.configured ? <p className="field-hint">Adicione a URL pública da imagem (ou do vídeo, para Reels) na aba Arte antes de publicar.</p> : null}
+            {!hasMedia && instagram?.configured ? <p className="field-hint">Adicione a imagem (ou o vídeo, para Reels) na aba Arte antes de publicar.</p> : null}
           </div>
         ) : null}
       </div>
