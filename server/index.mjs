@@ -1,46 +1,194 @@
 import 'dotenv/config';
 import cors from 'cors';
 import express from 'express';
-import Parser from 'rss-parser';
 import { databaseConfigured } from './db.mjs';
-import { attachSourceToContent, createContentItem, ensureSources, listContentItems, storeSourceItems, updateContentItemDetails, updateContentItemStatus } from './repository.mjs';
-import { sources } from './sources.mjs';
+import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
+import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
+import { ensureSchema } from './migrate.mjs';
+import {
+  createContentItem,
+  attachSourceToContent,
+  ensureSources,
+  getContentItem,
+  getSourceContext,
+  getSourceItem,
+  getStats,
+  ignoreSourceItem,
+  listContentItems,
+  listDueScheduled,
+  listRadarItems,
+  listSourceRows,
+  markPublishResult,
+  markSourceSync,
+  storeSourceItems,
+  updateContentItemDetails,
+  updateContentSchedule,
+  updateContentItemStatus,
+} from './repository.mjs';
+import { findSource, sourceCategories, sources } from './sources.mjs';
+import { generateStudio } from './studio.mjs';
 
 const app = express();
-const parser = new Parser();
+const validContentTypes = new Set(['carousel', 'reel', 'news', 'comparison', 'art']);
+const validStatuses = new Set(['draft', 'review', 'approved', 'scheduled', 'published', 'failed']);
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+
+let sourcesPrepared = null;
+function prepareSources() {
+  if (!sourcesPrepared) {
+    sourcesPrepared = ensureSources().catch((error) => {
+      sourcesPrepared = null;
+      throw error;
+    });
+  }
+  return sourcesPrepared;
+}
+
+async function syncOneSource(source, { limit = 15 } = {}) {
+  if (!source || source.type !== 'rss' || source.status !== 'active') {
+    return { sourceId: source?.id ?? 'desconhecida', skipped: true };
+  }
+  try {
+    const { items } = await fetchFeed(source, { limit });
+    const stored = await storeSourceItems(source.id, items);
+    await markSourceSync(source.id, { itemCount: items.length });
+    return {
+      sourceId: source.id,
+      sourceName: source.name,
+      category: source.category,
+      ok: true,
+      received: items.length,
+      inserted: stored.inserted,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Falha ao ler o feed.';
+    await markSourceSync(source.id, { error: message.slice(0, 300), itemCount: 0 }).catch(() => {});
+    return {
+      sourceId: source.id,
+      sourceName: source.name,
+      category: source.category,
+      ok: false,
+      error: message,
+    };
+  }
+}
+
+let syncInFlight = null;
+async function syncAll({ limit = 12 } = {}) {
+  if (syncInFlight) return syncInFlight;
+  syncInFlight = (async () => {
+    await prepareSources();
+    const active = sources.filter((source) => source.type === 'rss' && source.status === 'active');
+    const results = await mapWithConcurrency(active, 6, (source) => syncOneSource(source, { limit }));
+    return {
+      results,
+      totals: {
+        sources: active.length,
+        ok: results.filter((result) => result.ok).length,
+        failed: results.filter((result) => result.ok === false).length,
+        inserted: results.reduce((total, result) => total + (result.inserted ?? 0), 0),
+      },
+    };
+  })().finally(() => {
+    syncInFlight = null;
+  });
+  return syncInFlight;
+}
 
 app.get('/api/health', (_request, response) => {
-  response.json({ status: 'ok', databaseConfigured });
+  response.json({
+    status: 'ok',
+    databaseConfigured,
+    instagram: instagramStatus(),
+    autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
+  });
 });
 
-app.get('/api/sources', (_request, response) => {
+app.get('/api/sources', async (_request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  ensureSources().then(() => response.json({ sources })).catch(() => response.status(500).json({ error: 'Não foi possível preparar as fontes.' }));
+  try {
+    await prepareSources();
+    const rows = await listSourceRows();
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const merged = sources.map((source) => ({
+      ...source,
+      ...byId.get(source.id),
+      itemCount: byId.get(source.id)?.itemCount ?? 0,
+      newCount: byId.get(source.id)?.newCount ?? 0,
+    }));
+    response.json({ sources: merged, categories: sourceCategories });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível carregar as fontes.' });
+  }
+});
+
+app.get('/api/radar', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const sourceSlug = typeof request.query.source === 'string' && request.query.source ? request.query.source : null;
+    const category = typeof request.query.category === 'string' && request.query.category ? request.query.category : null;
+    const onlyUnused = request.query.unused === '1' || request.query.unused === 'true';
+    const includeAll = request.query.includeAll === '1' || request.query.includeAll === 'true';
+    const limit = Number(request.query.limit ?? 60);
+    const items = await listRadarItems({ sourceSlug, category, onlyUnused, includeAll, limit });
+    response.json({ items });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível carregar o radar de notícias.' });
+  }
+});
+
+app.post('/api/sources/sync-all', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const result = await syncAll();
+    response.json(result);
+  } catch {
+    response.status(502).json({ error: 'Não foi possível atualizar os feeds agora.' });
+  }
 });
 
 app.post('/api/sources/:sourceId/sync', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const source = sources.find((candidate) => candidate.id === request.params.sourceId);
-
+  const source = findSource(request.params.sourceId);
   if (!source) return response.status(404).json({ error: 'Fonte não encontrada.' });
   if (source.type !== 'rss') return response.status(409).json({ error: 'Esta fonte não usa RSS automático.' });
 
   try {
-    const feed = await parser.parseURL(source.feedUrl);
-    const items = (feed.items ?? []).slice(0, 12).map((item) => ({
-      title: item.title ?? 'Sem título',
-      url: item.link ?? '',
-      publishedAt: item.isoDate ?? item.pubDate ?? null,
-      summary: item.contentSnippet ?? '',
-    }));
-    await ensureSources();
-    await storeSourceItems(source.id, items);
-    response.json({ sourceId: source.id, title: feed.title, items });
+    await prepareSources();
+    const result = await syncOneSource(source, { limit: 20 });
+    response.json(result);
   } catch {
     response.status(502).json({ error: 'Não foi possível atualizar este feed agora. Tente novamente mais tarde.' });
+  }
+});
+
+app.post('/api/radar/:itemId/content', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const sourceItem = await getSourceItem(request.params.itemId);
+    if (!sourceItem) return response.status(404).json({ error: 'Manchete não encontrada no radar.' });
+    const item = await createContentItem({
+      title: sourceItem.title,
+      contentType: 'news',
+      brief: sourceItem.summary
+        || 'Confirme a fonte primária e defina o ângulo editorial antes de avançar.',
+      sourceItemId: sourceItem.id,
+    });
+    response.status(201).json({ item, sourceItem });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível criar a pauta a partir da manchete.' });
+  }
+});
+
+app.post('/api/radar/:itemId/ignore', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    await ignoreSourceItem(request.params.itemId);
+    response.json({ ok: true });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível arquivar esta manchete.' });
   }
 });
 
@@ -55,14 +203,21 @@ app.get('/api/content', async (_request, response) => {
 
 app.post('/api/content', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const { title, contentType, brief, sourceUrl } = request.body ?? {};
-  const validTypes = new Set(['carousel', 'reel', 'news', 'comparison']);
-  if (typeof title !== 'string' || !title.trim() || typeof brief !== 'string' || !validTypes.has(contentType)) {
+  const { title, contentType, brief, sourceUrl, sourceItemId } = request.body ?? {};
+  if (typeof title !== 'string' || !title.trim() || typeof brief !== 'string' || !validContentTypes.has(contentType)) {
     return response.status(400).json({ error: 'Dados de pauta inválidos.' });
   }
   try {
-    const item = await createContentItem({ title: title.trim(), contentType, brief: brief.trim() });
-    if (typeof sourceUrl === 'string') item.sourceCount = await attachSourceToContent(item.id, sourceUrl) ? 1 : 0;
+    const item = await createContentItem({
+      title: title.trim(),
+      contentType,
+      brief: brief.trim(),
+      sourceItemId: typeof sourceItemId === 'string' ? sourceItemId : null,
+    });
+    if (typeof sourceUrl === 'string' && sourceUrl) {
+      const attached = await attachSourceToContent(item.id, sourceUrl);
+      if (attached) item.sourceCount = Math.max(item.sourceCount ?? 0, 1);
+    }
     response.status(201).json({ item });
   } catch {
     response.status(500).json({ error: 'Não foi possível criar a pauta.' });
@@ -71,26 +226,60 @@ app.post('/api/content', async (request, response) => {
 
 app.patch('/api/content/:contentId', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const { title, brief } = request.body ?? {};
-  if (typeof title !== 'string' || !title.trim() || typeof brief !== 'string' || !brief.trim()) {
-    return response.status(400).json({ error: 'Título e briefing são obrigatórios.' });
-  }
   try {
-    const item = await updateContentItemDetails(request.params.contentId, { title: title.trim(), brief: brief.trim() });
-    if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
+    const existing = await getContentItem(request.params.contentId);
+    if (!existing) return response.status(404).json({ error: 'Pauta não encontrada.' });
+
+    const body = request.body ?? {};
+    const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : existing.title;
+    const brief = typeof body.brief === 'string' && body.brief.trim() ? body.brief.trim() : existing.brief;
+    const optionalText = (key) => (typeof body[key] === 'string' ? body[key] : null);
+
+    const item = await updateContentItemDetails(existing.id, {
+      title,
+      brief,
+      headline: optionalText('headline'),
+      caption: optionalText('caption'),
+      hashtags: optionalText('hashtags'),
+      script: optionalText('script'),
+      artPrompt: optionalText('artPrompt'),
+      imageUrl: optionalText('imageUrl'),
+      videoUrl: optionalText('videoUrl'),
+      generationProvider: optionalText('generationProvider'),
+    });
     response.json({ item });
   } catch {
     response.status(500).json({ error: 'Não foi possível salvar a pauta.' });
   }
 });
 
+app.patch('/api/content/:contentId/schedule', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  const { scheduledAt, autoPublish = false } = request.body ?? {};
+  const parsed = scheduledAt ? new Date(scheduledAt) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) {
+    return response.status(400).json({ error: 'Informe uma data e hora válidas.' });
+  }
+  try {
+    const item = await updateContentSchedule(request.params.contentId, parsed.toISOString(), Boolean(autoPublish));
+    if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
+    response.json({ item });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível agendar a pauta.' });
+  }
+});
+
 app.patch('/api/content/:contentId/status', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const { status, scheduledAt = null } = request.body ?? {};
-  const validStatuses = new Set(['draft', 'review', 'approved', 'scheduled']);
+  const { status, scheduledAt = null, autoPublish = null } = request.body ?? {};
   if (!validStatuses.has(status)) return response.status(400).json({ error: 'Status inválido.' });
   try {
-    const item = await updateContentItemStatus(request.params.contentId, status, scheduledAt);
+    const item = await updateContentItemStatus(
+      request.params.contentId,
+      status,
+      scheduledAt,
+      typeof autoPublish === 'boolean' ? autoPublish : null,
+    );
     if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
     response.json({ item });
   } catch {
@@ -98,6 +287,127 @@ app.patch('/api/content/:contentId/status', async (request, response) => {
   }
 });
 
-app.listen(3001, () => {
-  console.log('Central de fontes disponível em http://localhost:3001');
+app.post('/api/content/:contentId/generate', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const item = await getContentItem(request.params.contentId);
+    if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
+    const context = await getSourceContext(item.id);
+    const generated = await generateStudio(item, context);
+    response.json({ generated });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível gerar o conteúdo agora.' });
+  }
+});
+
+app.post('/api/content/:contentId/publish', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const item = await getContentItem(request.params.contentId);
+    if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
+    if (item.status === 'published') return response.status(409).json({ error: 'Esta pauta já foi publicada.', code: 'already_published' });
+
+    const result = await publishToInstagram(item);
+    const updated = await markPublishResult(item.id, { mediaId: result.mediaId });
+    response.json({ item: updated, instagram: result });
+  } catch (error) {
+    if (error instanceof PublishError) {
+      if (error.code !== 'not_configured') {
+        await markPublishResult(request.params.contentId, { error: error.message }).catch(() => {});
+      }
+      return response.status(error.status).json({ error: error.message, code: error.code });
+    }
+    response.status(500).json({ error: 'Não foi possível publicar no Instagram.' });
+  }
+});
+
+app.get('/api/calendar', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const items = await listContentItems();
+    response.json({
+      items: items.filter((item) => item.scheduledAt || item.publishedAt || item.status === 'scheduled' || item.status === 'published'),
+    });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível carregar o calendário.' });
+  }
+});
+
+app.get('/api/stats', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    response.json({ stats: await getStats() });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível carregar as métricas.' });
+  }
+});
+
+app.get('/api/instagram', (_request, response) => {
+  response.json({ instagram: instagramStatus() });
+});
+
+app.use((error, _request, response, _next) => {
+  console.error(error);
+  response.status(500).json({ error: 'Erro inesperado no servidor.' });
+});
+
+async function processDuePublications() {
+  if (!databaseConfigured || !instagramStatus().configured) return;
+  try {
+    const due = await listDueScheduled(5);
+    for (const item of due) {
+      try {
+        const result = await publishToInstagram(item);
+        await markPublishResult(item.id, { mediaId: result.mediaId });
+        console.log(`[publicação] ${item.title} publicada (${result.mediaId ?? 'sem id'})`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Falha ao publicar.';
+        await markPublishResult(item.id, { error: message });
+        console.error(`[publicação] ${item.title}: ${message}`);
+      }
+    }
+  } catch (error) {
+    console.error('[publicação] falha ao processar a fila:', error);
+  }
+}
+
+async function startAutomation() {
+  if (!databaseConfigured) {
+    console.log('[automação] DATABASE_URL ausente; sincronização automática desligada.');
+    return;
+  }
+
+  try {
+    await ensureSchema();
+    await prepareSources();
+  } catch (error) {
+    console.error('[automação] banco indisponível no início:', error);
+    return;
+  }
+
+  const minutes = Number(process.env.SYNC_INTERVAL_MINUTES ?? 60);
+  if (Number.isFinite(minutes) && minutes > 0) {
+    setInterval(() => {
+      syncAll().then((result) => {
+        console.log(`[rss] ${result.totals.ok}/${result.totals.sources} fontes, ${result.totals.inserted} novas manchetes`);
+      }).catch((error) => console.error('[rss] falha na sincronização automática:', error));
+    }, minutes * 60_000).unref();
+    console.log(`[rss] sincronização automática a cada ${minutes} min`);
+  }
+
+  setInterval(processDuePublications, 60_000).unref();
+  processDuePublications().catch(() => {});
+
+  if (process.env.SYNC_ON_START === 'true') {
+    syncAll().then((result) => {
+      console.log(`[rss] sincronização inicial: ${result.totals.inserted} novas manchetes`);
+    }).catch(() => {});
+  }
+}
+
+const port = Number(process.env.PORT ?? 3001);
+
+app.listen(port, () => {
+  console.log(`Central de fontes disponível em http://localhost:${port}`);
+  startAutomation();
 });

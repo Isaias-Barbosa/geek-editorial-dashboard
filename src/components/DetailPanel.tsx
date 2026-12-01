@@ -1,41 +1,370 @@
 import { useState } from 'react';
-import type { ContentItem, ContentStatus } from '../types';
+import type { ContentItem, ContentStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
   item: ContentItem | null;
+  instagram: InstagramStatus | null;
   onClose: () => void;
-  onMove: (id: string, status: ContentStatus) => void;
-  onSave: (id: string, title: string, description: string) => void;
+  onMove: (id: string, status: ContentStatus) => Promise<void>;
+  onSave: (id: string, fields: ProductionFields) => Promise<void>;
+  onSchedule: (id: string, scheduledAt: string, autoPublish: boolean) => Promise<void>;
+  onGenerate: (id: string) => Promise<StudioResult>;
+  onPublish: (id: string) => Promise<void>;
 };
 
-export function DetailPanel({ item, onClose, onMove, onSave }: DetailPanelProps) {
+type Tab = 'pauta' | 'copy' | 'reel' | 'arte' | 'agenda';
+
+const tabLabels: Array<[Tab, string]> = [
+  ['pauta', 'Pauta'],
+  ['copy', 'Copy'],
+  ['reel', 'Reel'],
+  ['arte', 'Arte'],
+  ['agenda', 'Agenda'],
+];
+
+function toLocalInput(value?: string) {
+  const date = value ? new Date(value) : new Date(Date.now() + 86_400_000);
+  if (Number.isNaN(date.getTime())) return '';
+  if (!value) date.setHours(19, 30, 0, 0);
+  const pad = (number: number) => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [description, setDescription] = useState(item?.description ?? '');
+  const [headline, setHeadline] = useState(item?.headline ?? '');
+  const [caption, setCaption] = useState(item?.caption ?? '');
+  const [hashtags, setHashtags] = useState(item?.hashtags ?? '');
+  const [script, setScript] = useState(item?.script ?? '');
+  const [artPrompt, setArtPrompt] = useState(item?.artPrompt ?? '');
+  const [imageUrl, setImageUrl] = useState(item?.imageUrl ?? '');
+  const [videoUrl, setVideoUrl] = useState(item?.videoUrl ?? '');
+  const [provider, setProvider] = useState(item?.generationProvider ?? '');
+  const [scheduledInput, setScheduledInput] = useState(toLocalInput(item?.scheduledAtIso));
+  const [autoPublish, setAutoPublish] = useState(item?.autoPublish ?? false);
+  const [tab, setTab] = useState<Tab>('pauta');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [copied, setCopied] = useState('');
+
   if (!item) return null;
-  const isDraft = item.status === 'Rascunho';
-  const canApprove = item.status === 'Em revisão';
-  const canSchedule = item.status === 'Aprovado';
+
+  const status = item.status;
+  const canReview = status === 'Rascunho';
+  const canApprove = status === 'Em revisão';
+  const canSchedule = status === 'Aprovado';
+  const canPublish = status === 'Agendado' || status === 'Falhou';
+  const isPublished = status === 'Publicado';
+  const hasImage = Boolean(imageUrl.trim());
+
+  function fields(): ProductionFields {
+    return {
+      title: title.trim() || item!.title,
+      brief: description,
+      headline,
+      caption,
+      hashtags,
+      script,
+      artPrompt,
+      imageUrl,
+      videoUrl,
+      generationProvider: provider,
+    };
+  }
+
+  async function handleSave() {
+    setBusy('save');
+    setMessage('');
+    try {
+      await onSave(item!.id, fields());
+      setMessage('Alterações salvas.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível salvar.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleGenerate() {
+    setBusy('generate');
+    setMessage('Gerando manchete, legenda, roteiro e prompt de arte…');
+    try {
+      const generated = await onGenerate(item!.id);
+      setHeadline(generated.headline);
+      setCaption(generated.caption);
+      setHashtags(generated.hashtags);
+      setScript(generated.script);
+      setArtPrompt(generated.artPrompt);
+      setProvider(generated.provider);
+      setMessage(generated.notes);
+      if (tab === 'pauta') setTab('copy');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível gerar o conteúdo.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleSchedule() {
+    if (!scheduledInput) {
+      setMessage('Escolha uma data e um horário.');
+      return;
+    }
+    setBusy('schedule');
+    setMessage('');
+    try {
+      await onSchedule(item!.id, new Date(scheduledInput).toISOString(), autoPublish);
+      setMessage(autoPublish && instagram?.configured
+        ? 'Agendado. O painel publica automaticamente no horário.'
+        : 'Agendado. A publicação será manual no horário.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível agendar.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handlePublish() {
+    setBusy('publish');
+    setMessage('Enviando para o Instagram…');
+    try {
+      await onPublish(item!.id);
+      setMessage('Publicado no Instagram.');
+    } catch (error) {
+      const typed = error as Error & { code?: string };
+      setMessage(typed.code === 'not_configured'
+        ? 'Instagram não conectado. Configure as variáveis no .env para publicar pelo painel.'
+        : typed.message || 'Não foi possível publicar.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function move(next: ContentStatus) {
+    setBusy('move');
+    setMessage('');
+    try {
+      await onMove(item!.id, next);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível avançar a pauta.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copy(label: string, value: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      window.setTimeout(() => setCopied(''), 1800);
+    } catch {
+      setMessage('Não foi possível copiar. Selecione o texto e copie manualmente.');
+    }
+  }
 
   return (
-    <aside className="detail-panel" aria-label="Detalhes da pauta">
-      <button className="close-button" onClick={onClose} type="button" aria-label="Fechar detalhes">×</button>
-      <span className="eyebrow">{item.format} · {item.status}</span>
-      <label className="editor-label" htmlFor="content-title">Título</label>
-      <input className="editor-input" id="content-title" onChange={(event) => setTitle(event.target.value)} value={title} />
-      <label className="editor-label" htmlFor="content-brief">Briefing</label>
-      <textarea className="editor-textarea" id="content-brief" onChange={(event) => setDescription(event.target.value)} rows={5} value={description} />
-      <button className="text-button save-button" onClick={() => onSave(item.id, title, description)} type="button">Salvar alterações</button>
-      <div className="source-count"><span>⌁</span><div><strong>{item.sourceCount} fontes registradas</strong><small>Conferir links antes de aprovar</small></div></div>
-      <h3>Checklist de publicação</h3>
-      <ul className="checklist">
-        {item.checklist.map((task) => <li key={task}><span>✓</span>{task}</li>)}
-      </ul>
-      {item.format === 'Reel' ? <div className="production-plan"><p className="eyebrow">PLANO DE PRODUÇÃO IA</p><strong>Vídeo sem apresentador</strong><ul><li>4 cenas visuais de 5–8 segundos</li><li>Narração sintetizada, com uso comercial confirmado</li><li>Imagens e clipes com URL e licença registrados</li><li>Trilha original ou licenciada; nunca abertura de anime</li></ul></div> : null}
+    <aside className="detail-panel" aria-label="Estúdio da pauta">
+      <button className="close-button" onClick={onClose} type="button" aria-label="Fechar estúdio">×</button>
+      <div className="detail-scroll">
+        <span className="eyebrow">{item.format} · {status}{item.generationProvider ? ` · ${item.generationProvider}` : ''}</span>
+        <h2>{headline || title}</h2>
+
+        <div className="studio-tabs" role="tablist" aria-label="Etapas do estúdio">
+          {tabLabels.map(([key, label]) => (
+            <button className={tab === key ? 'active' : ''} key={key} onClick={() => setTab(key)} role="tab" type="button">{label}</button>
+          ))}
+        </div>
+
+        {message ? <p className="studio-message" role="status">{message}</p> : null}
+
+        {tab === 'pauta' ? (
+          <div className="studio-pane">
+            <label className="editor-label" htmlFor="content-title">Título interno</label>
+            <input className="editor-input" id="content-title" onChange={(event) => setTitle(event.target.value)} value={title} />
+
+            <label className="editor-label" htmlFor="content-brief">Briefing editorial</label>
+            <textarea className="editor-textarea" id="content-brief" onChange={(event) => setDescription(event.target.value)} rows={6} value={description} />
+
+            <div className="source-count">
+              <span>⌁</span>
+              <div><strong>{item.sourceCount} fontes registradas</strong><small>Confira os links antes de aprovar</small></div>
+            </div>
+
+            {item.sources.length > 0 ? (
+              <ul className="source-links">
+                {item.sources.map((source) => (
+                  <li key={source.url}>
+                    <a href={source.url} rel="noreferrer" target="_blank">{source.title}</a>
+                    <small>{source.sourceName}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="muted">Nenhuma manchete vinculada. Crie a pauta pelo radar para manter a origem registrada.</p>}
+
+            <h3>Checklist de publicação</h3>
+            <ul className="checklist">
+              {item.checklist.map((task) => <li key={task}><span>✓</span>{task}</li>)}
+            </ul>
+
+            <div className="studio-generate-card">
+              <div>
+                <p className="eyebrow">ESTÚDIO DE CONTEÚDO</p>
+                <strong>Uma pauta, quatro saídas</strong>
+                <p>Gere manchete, legenda, roteiro de Reel e prompt de capa a partir do briefing e das fontes.</p>
+              </div>
+              <button className="primary-button" disabled={busy === 'generate'} onClick={handleGenerate} type="button">
+                {busy === 'generate' ? 'Gerando…' : 'Gerar conteúdo'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {tab === 'copy' ? (
+          <div className="studio-pane">
+            <div className="pane-heading">
+              <div><p className="eyebrow">MANCHETE E LEGENDA</p><h3>Copy pronta para revisar</h3></div>
+              <button className="secondary-button" disabled={busy === 'generate'} onClick={handleGenerate} type="button">{busy === 'generate' ? 'Gerando…' : 'Gerar com IA'}</button>
+            </div>
+            {provider ? <p className="provider-note">Gerado por: {provider}. Revise fatos e direitos antes de publicar.</p> : null}
+
+            <label className="editor-label" htmlFor="studio-headline">Manchete</label>
+            <div className="inline-field">
+              <input className="editor-input" id="studio-headline" onChange={(event) => setHeadline(event.target.value)} value={headline} />
+              <button className="text-button" onClick={() => copy('manchete', headline)} type="button">{copied === 'manchete' ? 'Copiado' : 'Copiar'}</button>
+            </div>
+            <small className="field-hint">{headline.length}/80 caracteres</small>
+
+            <label className="editor-label" htmlFor="studio-caption">Legenda do Instagram</label>
+            <textarea className="editor-textarea" id="studio-caption" onChange={(event) => setCaption(event.target.value)} rows={10} value={caption} />
+            <div className="field-row">
+              <small className="field-hint">{caption.length}/2200 caracteres</small>
+              <button className="text-button" onClick={() => copy('legenda', caption)} type="button">{copied === 'legenda' ? 'Copiado' : 'Copiar legenda'}</button>
+            </div>
+
+            <label className="editor-label" htmlFor="studio-hashtags">Hashtags</label>
+            <div className="inline-field">
+              <input className="editor-input" id="studio-hashtags" onChange={(event) => setHashtags(event.target.value)} value={hashtags} />
+              <button className="text-button" onClick={() => copy('hashtags', hashtags)} type="button">{copied === 'hashtags' ? 'Copiado' : 'Copiar'}</button>
+            </div>
+            <p className="field-hint">Use de 8 a 10 hashtags por post. Repetir sempre as mesmas reduz o alcance.</p>
+          </div>
+        ) : null}
+
+        {tab === 'reel' ? (
+          <div className="studio-pane">
+            <div className="pane-heading">
+              <div><p className="eyebrow">REEL SEM APRESENTADOR</p><h3>Roteiro de 30 segundos</h3></div>
+              <button className="secondary-button" disabled={busy === 'generate'} onClick={handleGenerate} type="button">{busy === 'generate' ? 'Gerando…' : 'Gerar roteiro'}</button>
+            </div>
+            <textarea className="editor-textarea script-area" onChange={(event) => setScript(event.target.value)} rows={20} value={script} />
+            <div className="field-row">
+              <small className="field-hint">Narração sintetizada e imagens próprias ou licenciadas.</small>
+              <button className="text-button" onClick={() => copy('roteiro', script)} type="button">{copied === 'roteiro' ? 'Copiado' : 'Copiar roteiro'}</button>
+            </div>
+            <div className="production-plan">
+              <p className="eyebrow">CHECKLIST DE PRODUÇÃO</p>
+              <ul>
+                <li>4 cenas de 5–8 segundos com movimento.</li>
+                <li>Voz sintetizada com uso comercial liberado.</li>
+                <li>Trilha original ou licenciada; nunca áudio de terceiros.</li>
+                <li>Vídeo final hospedado em URL pública HTTPS para publicar pelo painel.</li>
+              </ul>
+            </div>
+          </div>
+        ) : null}
+
+        {tab === 'arte' ? (
+          <div className="studio-pane">
+            <div className="pane-heading">
+              <div><p className="eyebrow">CAPA E ARTE</p><h3>Prompt + mídia final</h3></div>
+              <button className="secondary-button" disabled={busy === 'generate'} onClick={handleGenerate} type="button">{busy === 'generate' ? 'Gerando…' : 'Gerar prompt'}</button>
+            </div>
+            <label className="editor-label" htmlFor="studio-art">Prompt de arte 1080x1350</label>
+            <textarea className="editor-textarea" id="studio-art" onChange={(event) => setArtPrompt(event.target.value)} rows={10} value={artPrompt} />
+            <button className="text-button" onClick={() => copy('prompt', artPrompt)} type="button">{copied === 'prompt' ? 'Copiado' : 'Copiar prompt'}</button>
+
+            <label className="editor-label" htmlFor="studio-image">URL pública da imagem final</label>
+            <input className="editor-input" id="studio-image" onChange={(event) => setImageUrl(event.target.value)} placeholder="https://…/capa.jpg" value={imageUrl} />
+            {hasImage ? (
+              <div className="image-preview">
+                <img alt="Prévia da capa" referrerPolicy="no-referrer" src={imageUrl} />
+                <small>A Meta precisa conseguir abrir esta URL. Use HTTPS, sem login.</small>
+              </div>
+            ) : null}
+
+            <label className="editor-label" htmlFor="studio-video">URL pública do vídeo (Reels)</label>
+            <input className="editor-input" id="studio-video" onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/reel.mp4" value={videoUrl} />
+            <p className="field-hint">Obrigatório apenas para publicar Reels pelo painel.</p>
+
+            <div className="production-plan">
+              <p className="eyebrow">DIREITOS DE IMAGEM</p>
+              <ul>
+                <li>Arte gerada por IA não pode imitar personagem, logo ou rosto protegido.</li>
+                <li>Fan art de terceiros exige autorização do autor.</li>
+                <li>Imagens de estúdio entram só com release ou uso editorial confirmado.</li>
+              </ul>
+            </div>
+          </div>
+        ) : null}
+
+        {tab === 'agenda' ? (
+          <div className="studio-pane">
+            <div className="pane-heading">
+              <div><p className="eyebrow">AGENDA</p><h3>Quando isso vai ao ar</h3></div>
+            </div>
+
+            <label className="editor-label" htmlFor="studio-schedule">Data e hora</label>
+            <input className="editor-input" id="studio-schedule" onChange={(event) => setScheduledInput(event.target.value)} type="datetime-local" value={scheduledInput} />
+
+            <label className="toggle-row">
+              <input checked={autoPublish} onChange={(event) => setAutoPublish(event.target.checked)} type="checkbox" />
+              <span>
+                <strong>Publicar automaticamente neste horário</strong>
+                <small>{instagram?.configured ? 'A fila verifica a cada minuto e publica pela Graph API.' : 'Requer INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN no .env.'}</small>
+              </span>
+            </label>
+
+            <button className="primary-button full-width" disabled={busy === 'schedule'} onClick={handleSchedule} type="button">
+              {busy === 'schedule' ? 'Salvando…' : item.scheduledAtIso ? 'Reagendar pauta' : 'Agendar pauta'}
+            </button>
+
+            {item.scheduledAt ? <p className="field-hint">Agendado para {item.scheduledAt}.</p> : null}
+            {item.publishedAt ? <p className="field-hint">Publicado em {item.publishedAt}.</p> : null}
+            {item.publishError ? <p className="publish-error">Erro na publicação: {item.publishError}</p> : null}
+
+            <div className={`instagram-card ${instagram?.configured ? 'connected' : ''}`}>
+              <div>
+                <p className="eyebrow">INSTAGRAM</p>
+                <strong>{instagram?.configured ? 'Conta conectada' : 'Modo manual'}</strong>
+                <p>{instagram?.configured ? `Graph API ${instagram.graphVersion}. A publicação sai direto do painel.` : 'Copie a legenda e a arte, ou configure a API para automatizar.'}</p>
+              </div>
+              {canPublish ? (
+                <button className="primary-button" disabled={busy === 'publish'} onClick={handlePublish} type="button">
+                  {busy === 'publish' ? 'Publicando…' : 'Publicar agora'}
+                </button>
+              ) : null}
+            </div>
+
+            {!hasImage && instagram?.configured ? <p className="field-hint">Adicione a URL pública da imagem (ou do vídeo, para Reels) na aba Arte antes de publicar.</p> : null}
+          </div>
+        ) : null}
+      </div>
+
       <div className="detail-actions">
-        {isDraft ? <button className="primary-button" onClick={() => onMove(item.id, 'Em revisão')} type="button">Enviar para revisão</button> : null}
-        {canApprove ? <button className="primary-button" onClick={() => onMove(item.id, 'Aprovado')} type="button">Aprovar pauta</button> : null}
-        {canSchedule ? <button className="primary-button" onClick={() => onMove(item.id, 'Agendado')} type="button">Enviar para agenda</button> : null}
-        {!canApprove && !canSchedule ? <button className="secondary-button" onClick={onClose} type="button">Voltar ao quadro</button> : null}
+        <button className="primary-button full-width" disabled={busy === 'save'} onClick={handleSave} type="button">
+          {busy === 'save' ? 'Salvando…' : 'Salvar alterações'}
+        </button>
+        <div className="flow-actions">
+          {canReview ? <button className="secondary-button" disabled={busy === 'move'} onClick={() => move('Em revisão')} type="button">Enviar para revisão</button> : null}
+          {canApprove ? <button className="secondary-button" disabled={busy === 'move'} onClick={() => move('Aprovado')} type="button">Aprovar pauta</button> : null}
+          {canSchedule ? <button className="secondary-button" onClick={() => setTab('agenda')} type="button">Definir horário</button> : null}
+          {status === 'Agendado' ? <button className="secondary-button" onClick={() => setTab('agenda')} type="button">Reagendar</button> : null}
+          {status === 'Falhou' ? <button className="secondary-button" disabled={busy === 'move'} onClick={() => move('Rascunho')} type="button">Voltar para rascunho</button> : null}
+          {isPublished ? <span className="published-pill">Publicado ✓</span> : null}
+          <button className="ghost-button" onClick={onClose} type="button">Fechar</button>
+        </div>
       </div>
     </aside>
   );

@@ -10,6 +10,7 @@ const formatIcon: Record<ContentItem['format'], string> = {
   Reel: '▷',
   Notícia: '⌁',
   Comparativo: '⇄',
+  Arte: '✦',
 };
 
 export function ContentCard({ item, onSelect }: ContentCardProps) {
@@ -17,9 +18,12 @@ export function ContentCard({ item, onSelect }: ContentCardProps) {
     <button className="content-card" onClick={() => onSelect(item)} type="button">
       <span className={`format-icon ${item.format.toLowerCase()}`} aria-hidden="true">{formatIcon[item.format]}</span>
       <span className="card-body">
-        <span className="format-label">{item.format}</span>
-        <strong>{item.title}</strong>
-        <span className="card-meta"><span>{item.sourceCount} fontes</span><span className={`risk ${item.risk}`}>risco {item.risk}</span></span>
+        <span className="format-label">{item.format}{item.autoPublish ? ' · auto' : ''}</span>
+        <strong>{item.headline || item.title}</strong>
+        <span className="card-meta">
+          <span>{item.sourceCount} fontes</span>
+          <span className={`risk ${item.risk}`}>risco {item.risk}</span>
+        </span>
       </span>
     </button>
   );

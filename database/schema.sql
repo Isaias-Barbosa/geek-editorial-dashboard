@@ -1,12 +1,19 @@
+-- Esquema base do Nexo Geek. O servidor aplica as migrações incrementais automaticamente.
 CREATE TABLE IF NOT EXISTS news_sources (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   source_type TEXT NOT NULL CHECK (source_type IN ('rss', 'manual', 'social')),
   role TEXT NOT NULL CHECK (role IN ('primary', 'editorial', 'watch')),
+  category TEXT,
+  region TEXT,
+  website TEXT,
   feed_url TEXT,
   language TEXT NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_synced_at TIMESTAMPTZ,
+  last_sync_error TEXT,
+  last_item_count INTEGER,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -20,6 +27,11 @@ CREATE TABLE IF NOT EXISTS source_items (
   summary TEXT,
   published_at TIMESTAMPTZ,
   discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  image_url TEXT,
+  categories TEXT,
+  is_ignored BOOLEAN NOT NULL DEFAULT FALSE,
+  relevance_score INTEGER NOT NULL DEFAULT 50,
   content_hash TEXT NOT NULL,
   UNIQUE (source_id, external_url)
 );
@@ -27,13 +39,23 @@ CREATE TABLE IF NOT EXISTS source_items (
 CREATE TABLE IF NOT EXISTS content_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   title TEXT NOT NULL,
-  content_type TEXT NOT NULL CHECK (content_type IN ('carousel', 'reel', 'news', 'comparison')),
+  content_type TEXT NOT NULL CHECK (content_type IN ('carousel', 'reel', 'news', 'comparison', 'art')),
   status TEXT NOT NULL CHECK (status IN ('draft', 'review', 'approved', 'scheduled', 'published', 'failed')) DEFAULT 'draft',
   brief TEXT NOT NULL,
+  headline TEXT,
   caption TEXT,
+  hashtags TEXT,
+  script TEXT,
+  art_prompt TEXT,
+  image_url TEXT,
+  video_url TEXT,
+  auto_publish BOOLEAN NOT NULL DEFAULT FALSE,
   scheduled_at TIMESTAMPTZ,
   approved_at TIMESTAMPTZ,
+  published_at TIMESTAMPTZ,
   published_media_id TEXT,
+  publish_error TEXT,
+  generation_provider TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -58,4 +80,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
 );
 
 CREATE INDEX IF NOT EXISTS source_items_discovered_at_idx ON source_items (discovered_at DESC);
+CREATE INDEX IF NOT EXISTS source_items_published_at_idx ON source_items (published_at DESC);
+CREATE INDEX IF NOT EXISTS source_items_relevance_idx ON source_items (relevance_score DESC, published_at DESC);
 CREATE INDEX IF NOT EXISTS content_items_status_scheduled_at_idx ON content_items (status, scheduled_at);
+CREATE INDEX IF NOT EXISTS content_items_auto_publish_idx ON content_items (status, auto_publish, scheduled_at);

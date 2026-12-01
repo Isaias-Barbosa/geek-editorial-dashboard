@@ -6,9 +6,10 @@ type PipelineBoardProps = {
   onSelect: (item: ContentItem) => void;
 };
 
-const stages: ContentStatus[] = ['Rascunho', 'Em revisão', 'Aprovado', 'Agendado'];
+const baseStages: ContentStatus[] = ['Rascunho', 'Em revisão', 'Aprovado', 'Agendado', 'Publicado'];
 
 export function PipelineBoard({ items, onSelect }: PipelineBoardProps) {
+  const stages = items.some((item) => item.status === 'Falhou') ? [...baseStages, 'Falhou' as ContentStatus] : baseStages;
   return (
     <section className="pipeline" aria-label="Fluxo editorial">
       {stages.map((stage) => {

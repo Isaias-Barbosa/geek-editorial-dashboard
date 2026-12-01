@@ -9,6 +9,8 @@ export const initialContent: ContentItem[] = [
     sourceCount: 4,
     risk: 'médio',
     description: 'Ranking com critério editorial, contexto de cada abertura e CTA para a comunidade votar.',
+    autoPublish: false,
+    sources: [],
     checklist: ['Critério do ranking descrito', 'Assets originais ou licenciados', 'Legenda revisada'],
   },
   {
@@ -19,6 +21,8 @@ export const initialContent: ContentItem[] = [
     sourceCount: 3,
     risk: 'baixo',
     description: 'Comparativo com os mesmos critérios: combate, exploração, desafio e tempo de jogo.',
+    autoPublish: false,
+    sources: [],
     checklist: ['Fontes verificadas', 'Critérios equilibrados', 'Briefing visual pronto'],
   },
   {
@@ -29,6 +33,8 @@ export const initialContent: ContentItem[] = [
     sourceCount: 2,
     risk: 'alto',
     description: 'Notícia em espera de confirmação pela fonte primária antes de ser agendada.',
+    autoPublish: false,
+    sources: [],
     checklist: ['Fonte primária pendente', 'Data e contexto conferidos', 'Sem mídia de terceiros'],
   },
   {
@@ -39,6 +45,8 @@ export const initialContent: ContentItem[] = [
     sourceCount: 5,
     risk: 'baixo',
     description: 'Roteiro de 30 segundos com narração original e motion graphics próprios.',
+    autoPublish: false,
+    sources: [],
     checklist: ['Roteiro aprovado', 'Narração própria', 'Capa pronta'],
   },
   {
@@ -50,6 +58,8 @@ export const initialContent: ContentItem[] = [
     sourceCount: 6,
     risk: 'baixo',
     description: 'Resumo semanal com datas verificadas nos canais oficiais de cada lançamento.',
+    autoPublish: false,
+    sources: [],
     checklist: ['Datas confirmadas', 'Arte exportada', 'Aprovação registrada'],
   },
 ];

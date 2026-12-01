@@ -29,10 +29,10 @@ export function Sidebar({ currentView, onChangeView }: SidebarProps) {
       </nav>
       <div className="sidebar-tip">
         <span className="tip-icon">✓</span>
-        <strong>Modo seguro ativo</strong>
-        <p>Nada é publicado sem sua aprovação.</p>
+        <strong>Fluxo com revisão</strong>
+        <p>RSS descobre, você aprova, o painel agenda. Publicação automática é opcional.</p>
       </div>
-      <button className="profile" type="button"><span>IG</span><span>Seu perfil<br /><small>Conta não conectada</small></span></button>
+      <button className="profile" type="button"><span>IG</span><span>Seu perfil<br /><small>Conecte na aba Métricas</small></span></button>
     </aside>
   );
 }

@@ -1,10 +1,25 @@
-import { useEffect, useState } from 'react';
-import { createContent, loadContent, updateContentDetails, updateContentStatus } from './api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  createContent,
+  createFromRadar,
+  generateStudio,
+  loadContent,
+  loadInstagramStatus,
+  loadStats,
+  publishContent,
+  scheduleContent,
+  syncAllSources,
+  toContentItem,
+  updateContentDetails,
+  updateContentStatus,
+} from './api';
+import { CalendarView } from './components/CalendarView';
 import { DetailPanel } from './components/DetailPanel';
 import { PipelineBoard } from './components/PipelineBoard';
 import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
-import type { ContentFormat, ContentItem, ContentStatus } from './types';
+import { StatsView } from './components/StatsView';
+import type { ContentFormat, ContentItem, ContentStatus, InstagramStatus, ProductionFields, Stats, StudioResult } from './types';
 
 export default function App() {
   const [items, setItems] = useState<ContentItem[]>([]);
@@ -12,16 +27,27 @@ export default function App() {
   const [currentView, setCurrentView] = useState('Visão geral');
   const [feedback, setFeedback] = useState('Carregando pautas do Neon…');
   const [formatFilter, setFormatFilter] = useState<ContentFormat | 'Todos'>('Todos');
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [instagram, setInstagram] = useState<InstagramStatus | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const refreshStats = useCallback(() => {
+    loadStats().then(setStats).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let isCurrent = true;
-    loadContent().then((content) => {
-      if (!isCurrent) return;
-      setItems(content);
-      setFeedback(content.length ? '' : 'Seu banco está pronto. Crie a primeira pauta para começar.');
-    }).catch((error) => {
-      if (isCurrent) setFeedback(error instanceof Error ? error.message : 'Não foi possível carregar as pautas.');
-    });
+    Promise.all([loadContent(), loadStats(), loadInstagramStatus()])
+      .then(([content, loadedStats, instagramStatus]) => {
+        if (!isCurrent) return;
+        setItems(content);
+        setStats(loadedStats);
+        setInstagram(instagramStatus);
+        setFeedback(content.length ? '' : 'Seu banco está pronto. Crie a primeira pauta ou atualize o radar de notícias.');
+      })
+      .catch((error) => {
+        if (isCurrent) setFeedback(error instanceof Error ? error.message : 'Não foi possível carregar as pautas.');
+      });
     return () => { isCurrent = false; };
   }, []);
 
@@ -31,57 +57,86 @@ export default function App() {
       setItems((currentItems) => [newItem, ...currentItems]);
       setSelectedItem(newItem);
       setFeedback('Pauta salva no Neon.');
+      refreshStats();
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Não foi possível criar a pauta.');
     }
   }
 
-  async function createFromFeed(item: { title: string; summary: string; url: string }) {
-    try {
-      const contentItem = await createContent({
-        title: item.title,
-        brief: item.summary || 'Confirme a fonte primária e defina o ângulo editorial antes de avançar.',
-        contentType: 'news',
-        sourceUrl: item.url,
-      });
-      setItems((currentItems) => [contentItem, ...currentItems]);
-      setSelectedItem(contentItem);
-      setCurrentView('Visão geral');
-      setFeedback('Pauta criada a partir do feed e vinculada à manchete de origem.');
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'Não foi possível criar a pauta a partir do feed.');
-    }
+  async function createFromRadarItem(itemId: string) {
+    const contentItem = await createFromRadar(itemId);
+    setItems((currentItems) => [contentItem, ...currentItems]);
+    setSelectedItem(contentItem);
+    setCurrentView('Visão geral');
+    setFeedback('Pauta criada a partir da manchete, com a fonte vinculada.');
+    refreshStats();
   }
 
-  async function saveContent(id: string, title: string, description: string) {
-    try {
-      const updatedItem = await updateContentDetails(id, title, description);
-      setItems((currentItems) => currentItems.map((item) => item.id === id ? updatedItem : item));
-      setSelectedItem(updatedItem);
-      setFeedback('Alterações salvas no Neon.');
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'Não foi possível salvar as alterações.');
-    }
+  function replaceItem(updatedItem: ContentItem) {
+    setItems((currentItems) => currentItems.map((item) => item.id === updatedItem.id ? updatedItem : item));
+    setSelectedItem((current) => current?.id === updatedItem.id ? updatedItem : current);
+  }
+
+  async function saveContent(id: string, fields: ProductionFields) {
+    const updatedItem = await updateContentDetails(id, fields);
+    replaceItem(updatedItem);
+    setFeedback('Alterações salvas no Neon.');
   }
 
   async function moveItem(id: string, status: ContentStatus) {
+    const updatedItem = await updateContentStatus(id, status);
+    replaceItem(updatedItem);
+    setFeedback(`Pauta movida para ${status.toLowerCase()} e salva no Neon.`);
+    refreshStats();
+  }
+
+  async function scheduleItem(id: string, scheduledAt: string, autoPublish: boolean) {
+    const updatedItem = await scheduleContent(id, scheduledAt, autoPublish);
+    replaceItem(updatedItem);
+    setFeedback(autoPublish ? 'Pauta agendada com publicação automática.' : 'Pauta agendada para publicação manual.');
+    refreshStats();
+  }
+
+  async function generateForItem(id: string): Promise<StudioResult> {
+    return generateStudio(id);
+  }
+
+  async function publishItem(id: string) {
+    const result = await publishContent(id);
+    const updatedItem = toContentItem(result.item);
+    replaceItem(updatedItem);
+    setFeedback('Publicado no Instagram.');
+    refreshStats();
+  }
+
+  async function handleSyncAll() {
+    setSyncing(true);
+    setFeedback('Atualizando todos os feeds…');
     try {
-      const updatedItem = await updateContentStatus(id, status);
-      setItems((currentItems) => currentItems.map((item) => item.id === id ? updatedItem : item));
-      setSelectedItem(updatedItem);
-      setFeedback(`Pauta movida para ${status.toLowerCase()} e salva no Neon.`);
+      const result = await syncAllSources();
+      setFeedback(`${result.totals.ok} fontes atualizadas e ${result.totals.inserted} manchetes novas no radar.`);
+      refreshStats();
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'Não foi possível atualizar a pauta.');
+      setFeedback(error instanceof Error ? error.message : 'Não foi possível atualizar os feeds.');
+    } finally {
+      setSyncing(false);
     }
   }
 
-  const scheduledItem = items.find((item) => item.status === 'Agendado');
-  const statistics = [
-    ['Pautas ativas', String(items.length).padStart(2, '0'), 'Salvas no Neon'],
-    ['Prontas para revisar', String(items.filter((item) => item.status === 'Em revisão').length).padStart(2, '0'), 'Aguardam sua decisão'],
-    ['Próxima publicação', scheduledItem?.scheduledAt ?? '—', scheduledItem ? scheduledItem.format.toLowerCase() : 'Nada agendado'],
-  ];
   const visibleItems = formatFilter === 'Todos' ? items : items.filter((item) => item.format === formatFilter);
+
+  const nextScheduled = useMemo(() => {
+    return [...items]
+      .filter((item) => item.status === 'Agendado' && item.scheduledAtIso)
+      .sort((a, b) => (a.scheduledAtIso ?? '').localeCompare(b.scheduledAtIso ?? ''))[0];
+  }, [items]);
+
+  const statistics = [
+    ['Pautas ativas', String(stats?.totalContent ?? items.length).padStart(2, '0'), 'Salvas no Neon'],
+    ['Em revisão', String(items.filter((item) => item.status === 'Em revisão').length).padStart(2, '0'), 'Aguardam sua decisão'],
+    ['Radar agora', String(stats?.radarNew ?? 0).padStart(2, '0'), `${stats?.activeSources ?? 0} fontes ativas`],
+    ['Próxima publicação', nextScheduled?.scheduledAt ?? '—', nextScheduled ? nextScheduled.format.toLowerCase() : 'Nada agendado'],
+  ];
 
   return (
     <main className="app-shell">
@@ -89,19 +144,57 @@ export default function App() {
       <section className="workspace">
         <header className="topbar">
           <div><p className="eyebrow">PAINEL EDITORIAL</p><h1>Olá, criador <span>✦</span></h1></div>
-          <button className="primary-button new-post" onClick={createDraft} type="button"><span>+</span> Nova pauta</button>
+          <div className="topbar-actions">
+            <button className="secondary-button" disabled={syncing} onClick={handleSyncAll} type="button">
+              {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
+            </button>
+            <button className="primary-button new-post" onClick={createDraft} type="button"><span>+</span> Nova pauta</button>
+          </div>
         </header>
         {feedback ? <p className="app-feedback" role="status">{feedback}</p> : null}
-        {currentView === 'Fontes' ? <SourceLibrary onCreateFromFeed={createFromFeed} /> : <>
-        <section className="summary-grid" aria-label="Resumo editorial">
-          {statistics.map(([label, value, detail]) => <article className="summary-card" key={label}><p>{label}</p><strong>{value}</strong><small>{detail}</small></article>)}
-          <article className="summary-card source-card"><div><p>Radar de notícias</p><strong>12</strong><small>itens novos no RSS</small></div><button type="button" onClick={() => setCurrentView('Fontes')}>Ver fontes →</button></article>
-        </section>
-        <div className="section-heading"><div><p className="eyebrow">SEU FLUXO</p><h2>Da ideia ao post, com controle</h2></div><select aria-label="Filtrar pautas por formato" className="format-filter" onChange={(event) => setFormatFilter(event.target.value as ContentFormat | 'Todos')} value={formatFilter}><option>Todos</option><option>Carrossel</option><option>Reel</option><option>Notícia</option><option>Comparativo</option></select></div>
-        <PipelineBoard items={visibleItems} onSelect={setSelectedItem} />
-        </>}
+
+        {currentView === 'Fontes' ? (
+          <SourceLibrary onCreateFromRadar={createFromRadarItem} onStatsChanged={refreshStats} />
+        ) : currentView === 'Calendário' ? (
+          <CalendarView items={items} onSelect={setSelectedItem} />
+        ) : currentView === 'Métricas' ? (
+          <StatsView instagram={instagram} stats={stats} />
+        ) : (
+          <>
+            <section className="summary-grid" aria-label="Resumo editorial">
+              {statistics.map(([label, value, detail]) => (
+                <article className="summary-card" key={label}><p>{label}</p><strong>{value}</strong><small>{detail}</small></article>
+              ))}
+            </section>
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">{currentView === 'Pautas' ? 'TODAS AS PAUTAS' : 'SEU FLUXO'}</p>
+                <h2>{currentView === 'Pautas' ? 'Do rascunho ao publicado' : 'Da ideia ao post, com controle'}</h2>
+              </div>
+              <select aria-label="Filtrar pautas por formato" className="format-filter" onChange={(event) => setFormatFilter(event.target.value as ContentFormat | 'Todos')} value={formatFilter}>
+                <option>Todos</option>
+                <option>Carrossel</option>
+                <option>Reel</option>
+                <option>Notícia</option>
+                <option>Comparativo</option>
+                <option>Arte</option>
+              </select>
+            </div>
+            <PipelineBoard items={visibleItems} onSelect={setSelectedItem} />
+          </>
+        )}
       </section>
-      <DetailPanel item={selectedItem} key={selectedItem?.id ?? 'empty'} onClose={() => setSelectedItem(null)} onMove={moveItem} onSave={saveContent} />
+      <DetailPanel
+        instagram={instagram}
+        item={selectedItem}
+        key={selectedItem?.id ?? 'empty'}
+        onClose={() => setSelectedItem(null)}
+        onGenerate={generateForItem}
+        onMove={moveItem}
+        onPublish={publishItem}
+        onSave={saveContent}
+        onSchedule={scheduleItem}
+      />
     </main>
   );
 }

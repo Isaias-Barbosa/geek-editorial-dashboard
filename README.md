@@ -1,27 +1,114 @@
-# Nexo Geek — Painel editorial
+# Nexo Geek — gerenciador de publicações
 
-Protótipo local para organizar pautas, revisão e agenda de uma página de cultura geek. Nenhuma conta é conectada e não há publicação em redes sociais.
+Painel editorial para transformar notícias de cultura geek em posts, carrosséis, Reels e artes para o Instagram. O fluxo é: **radar RSS → pauta → revisão → agenda → publicação**.
+
+O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso.
 
 ## Executar localmente
 
 1. Instale dependências: `npm install`
-2. Inicie o painel e a central de fontes juntos: `npm run dev`
-3. Abra o endereço exibido no navegador.
+2. Crie `.env` a partir de `.env.example` e preencha a `DATABASE_URL` do Neon.
+3. Rode `npm run dev` e abra o endereço do Vite.
+4. O servidor aplica as migrações do banco automaticamente na primeira chamada.
 
-## O que funciona
+Se o banco já existia, nenhum dado é apagado: as colunas novas são adicionadas com `ADD COLUMN IF NOT EXISTS`.
 
-- visualização do fluxo editorial por status, persistido no Neon;
-- criação, edição e avanço de pautas entre rascunho, revisão, aprovação e agenda;
-- atualização manual dos RSS da Crunchyroll News e OtakuPT, com as manchetes registradas no Neon;
-- criação de pauta de notícia a partir de uma manchete, preservando o vínculo com a origem;
-- plano de produção para Reels narrados por IA, sem apresentar uma pessoa.
+## O que já funciona
 
-As manchetes dos feeds são lidas sob demanda, registradas como referência editorial e nunca são publicadas automaticamente. A publicação no Instagram continua fora do escopo até uma autorização explícita.
+- **Radar de notícias** com 55 feeds RSS ativos de anime, games, cinema/séries, quadrinhos, tecnologia e cultura pop.
+- **Sincronização automática** a cada 60 minutos enquanto o servidor estiver ligado (`SYNC_INTERVAL_MINUTES`).
+- **Fila de manchetes** com filtros por categoria/fonte, imagem, resumo, link original e botão de arquivar.
+- **Filtro de afinidade** que esconde por padrão assuntos fora do nicho (carros, imóveis, finanças, política, esportes), com opção de revelar todos.
+- **Criação de pauta com origem vinculada**: a manchete vira pauta sem perder a fonte.
+- **Estúdio de conteúdo** que gera manchete, legenda, hashtags, roteiro de Reel de 30s e prompt de capa.
+- **Calendário editorial** por mês com pautas agendadas e publicadas.
+- **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
+- **Métricas internas** de produção por status, formato e categoria.
+- **Modo IA opcional** via OpenRouter. Sem chave, o estúdio usa modelos locais de rascunho.
 
-## Preparar o Neon
+## Fontes RSS incluídas
 
-1. Crie `.env` a partir de `.env.example` e inclua a sua `DATABASE_URL`.
-2. Execute o conteúdo de `database/schema.sql` no console SQL do Neon.
-3. Reinicie `npm run dev`; `http://localhost:3001/api/health` mostrará se o banco foi configurado.
+| Categoria | Fontes |
+| --- | --- |
+| Anime e mangá | Crunchyroll News, OtakuPT, ANMTV, Anime News Network, Intoxianime, JBox, Anime United, Suco de Mangá |
+| Games | IGN Brasil, Arkade, Critical Hits, TheGamer, GameSpot, Polygon, Kotaku, Eurogamer, VGC, Gematsu, Nintendo Life, Push Square, PC Gamer, GamesRadar+, Siliconera, Nintendo Everything, PlayStation Blog, Xbox Wire |
+| Cinema e séries | Collider, Screen Rant, Deadline, Variety, Den of Geek, Bloody Disgusting, CinePOP, Rotten Tomatoes Editorial, Letterboxd Journal |
+| Quadrinhos | CBR, ComicBook.com, Bleeding Cool, The Beat, Universo HQ |
+| Tecnologia | The Verge, Ars Technica, Wired, Tecnoblog, Canaltech, Olhar Digital, Meio Bit, Adrenaline, Showmetech, TudoCelular |
+| Cultura pop | Legião dos Heróis, Geek Pop News, Mundo Conectado, Tor.com, Dicebreaker |
+| Fontes primárias | PlayStation Blog e Xbox Wire estão marcados como fonte primária; comunicados manuais entram pelo catálogo |
 
-O banco recebe pautas e manchetes de referência, mas não armazena tokens de redes sociais nem publica conteúdo.
+Os feeds foram verificados em 01/12/2026. Para checar de novo:
+
+```sh
+npm run feeds:check
+```
+
+O catálogo fica em `server/sources.mjs`. Para adicionar uma fonte, copie um bloco e informe `id`, `name`, `category`, `feedUrl`, `website`, `language`, `region` e `note`.
+
+## Publicação no Instagram
+
+Preencha no `.env`:
+
+```env
+INSTAGRAM_USER_ID=...
+INSTAGRAM_ACCESS_TOKEN=...
+INSTAGRAM_GRAPH_VERSION=v23.0
+PUBLIC_MEDIA_BASE_URL=https://seu-dominio.com
+```
+
+Requisitos da Meta:
+
+- conta profissional (criador ou empresa) vinculada a uma página do Facebook;
+- app com permissões de conteúdo e token de longa duração;
+- imagem em URL pública HTTPS, sem login, ou vídeo MP4 público para Reels;
+- `PUBLIC_MEDIA_BASE_URL` serve para transformar caminhos relativos em URL absoluta.
+
+Sem essas variáveis o painel continua funcionando em **modo manual**: gera legenda e arte, mas a publicação é feita por você no Instagram.
+
+A fila de publicação só envia pautas com status **Agendado**, com **publicar automaticamente** marcado e horário já vencido. Erros ficam registrados em `publish_error` e o item vai para **Falhou**, sem tentativa infinita.
+
+## Geração com IA (opcional)
+
+Sem chave, o estúdio gera rascunhos com modelos locais. Para usar um modelo de linguagem:
+
+```env
+OPENROUTER_API_KEY=...
+OPENROUTER_EDITORIAL_MODEL=openai/gpt-4o-mini
+```
+
+O prompt proíbe inventar fatos e pede resposta em JSON. Se a IA falhar, o painel cai automaticamente no modelo local e avisa no estúdio.
+
+## Segurança editorial
+
+- RSS é descoberta de pauta, não texto final. Nunca copie o artigo inteiro.
+- Confirme anúncios, datas e números na fonte primária antes de aprovar.
+- Imagens de terceiros exigem licença ou autorização. Arte gerada por IA não pode imitar personagem, logo ou rosto protegido.
+- O radar arquiva manchetes descartadas para não voltarem à fila.
+- O filtro de afinidade oculta temas fora do nicho por padrão, mas não apaga nada: marque "Mostrar temas fora do nicho" para revisar tudo.
+- Nada é publicado sem status agendado e, no caso de automação, sem a opção marcada manualmente.
+
+## Estrutura útil
+
+```text
+server/sources.mjs      catálogo de feeds e metadados
+server/feeds.mjs        leitura e limpeza dos RSS
+server/relevance.mjs    pontuação de afinidade das manchetes
+server/repository.mjs   acesso ao Neon
+server/migrate.mjs      migrações incrementais
+server/studio.mjs       geração de copy, roteiro e prompt
+server/instagram.mjs    Graph API e publicação
+src/components          radar, calendário, estúdio e métricas
+database/schema.sql     instalação limpa do banco
+scripts/check-feeds.mjs diagnóstico dos feeds
+scripts/backfill-relevance.mjs recalcula a afinidade das manchetes antigas
+```
+
+## Comandos
+
+```sh
+npm run dev         # painel + servidor
+npm run build       # checagem TypeScript + build
+npm run feeds:check # testa todos os feeds RSS
+npm run radar:backfill # recalcula a afinidade das manchetes já salvas
+```
