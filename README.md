@@ -13,31 +13,31 @@ O projeto não publica nada sozinho por padrão. A publicação automática é o
 
 Se o banco já existia, nenhum dado é apagado: as colunas novas são adicionadas com `ADD COLUMN IF NOT EXISTS`.
 
-## Deploy grátis no Koyeb
+## Deploy grátis no Render
 
-O Koyeb é a opção gratuita que mantém o serviço **sempre ligado**, sem dormir. Isso importa porque a fila de publicação roda dentro do processo: se o host hiberna, posts agendados atrasam.
-
-Plano Free (Starter): 1 web service, 512 MB de RAM, 0.1 vCPU, 2 GB de disco, sem cartão de crédito. O build usa o `Dockerfile` do repositório.
+O Render Free não pede cartão e dá 750 horas de instância por workspace por mês, renovadas no dia 1. O `render.yaml` do repositório cria o serviço já configurado.
 
 1. Envie o repositório para o GitHub (o `.env` fica de fora).
-2. Em [app.koyeb.com](https://app.koyeb.com), crie **Create Service → Web Service** e conecte o repositório.
-3. Builder: **Dockerfile**. Instance: **Free**. Região: Frankfurt ou Washington, D.C. Port: **8000**. Health check: **/api/health**.
-4. Em **Environment variables**, configure:
-   ```env
-   DATABASE_URL=postgresql://...
-   INSTAGRAM_USER_ID=17841435850181820
-   INSTAGRAM_ACCESS_TOKEN=...
-   INSTAGRAM_GRAPH_VERSION=v23.0
-   SYNC_INTERVAL_MINUTES=60
-   SYNC_ON_START=true
-   MEDIA_MAX_MB=20
-   ```
-   `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Koyeb define `KOYEB_PUBLIC_DOMAIN` e o servidor monta `https://<domínio>` sozinho. Para domínio próprio, defina a URL completa.
-5. Faça o deploy e abra `https://<app>.koyeb.app/api/health`. Confirme `instagram.configured: true` e `media.publishable: true`.
+2. Em [dashboard.render.com](https://dashboard.render.com): **New → Blueprint**, conecte o repositório e aplique o `render.yaml`.
+3. Preencha os segredos `DATABASE_URL` e `INSTAGRAM_ACCESS_TOKEN` quando o Render pedir. O restante já vem do blueprint.
+4. Faça o deploy e abra `https://<serviço>.onrender.com/api/health`. Confirme `instagram.configured: true` e `media.publishable: true`.
 
-Observações do plano free: o build precisa caber em 512 MB de RAM (o `Dockerfile` usa duas etapas e instala só dependências de produção no runtime); se o cadastro oferecer o trial Pro, faça downgrade para **Starter** para não virar cobrança.
+`PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Render define `RENDER_EXTERNAL_URL` e o servidor usa essa origem HTTPS automaticamente.
 
-Alternativa: **Northflank Sandbox** também é sempre ligado e dá até US$ 20/mês de recursos, mas exige um meio de pagamento válido no cadastro. **Render Free** não serve aqui: além de dormir após 15 minutos, o limite mensal da sua conta já foi atingido.
+**Limite importante:** o serviço free dorme após 15 minutos sem tráfego, e a fila de publicação roda dentro do processo. Para posts agendados saírem na hora, mantenha o serviço acordado com um ping externo gratuito (ex.: [cron-job.org](https://cron-job.org) a cada 10 minutos em `/api/health`). Um serviço ligado 24/7 consome ~744 h em dezembro, então o ping cabe nas 750 h — mas só se o workspace não tiver outros serviços free consumindo a mesma cota. Se tiver, limite o ping ao horário em que você publica.
+
+## Northflank Sandbox (sempre ligado, exige cartão)
+
+Se você precisa de publicação no horário exato e não quer depender de ping, o Sandbox do Northflank é gratuito e **não dorme**: 2 serviços, 1 banco e até US$ 20/mês de recursos. A contrapartida é exigir um meio de pagamento válido no cadastro, sem cobrança dentro do limite.
+
+1. Em [app.northflank.com](https://app.northflank.com): **Create → Service → Build from repository**.
+2. Build type: **Dockerfile**. Port: **8000**. Health check: **/api/health**.
+3. Configure as variáveis abaixo. `PUBLIC_MEDIA_BASE_URL` pode ficar vazio se você usar um domínio público do Northflank; caso contrário, cole a URL HTTPS completa.
+4. Faça o deploy e confira `/api/health`.
+
+## Koyeb (não tem mais plano grátis)
+
+O Koyeb encerrou o plano Starter para novas contas depois da aquisição pela Mistral AI (fevereiro de 2026): hoje o cadastro novo exige plano pago. O `Dockerfile` continua compatível caso você já tenha uma organização antiga no plano free.
 
 ## Deploy no Railway (pago)
 
@@ -115,7 +115,7 @@ Fluxo:
 Enquanto o painel rodar apenas em `localhost`, a Meta não alcança a mídia. Duas saídas:
 
 - **Túnel HTTPS para testar:** instale o cloudflared (`winget install --id Cloudflare.cloudflared`), rode `cloudflared tunnel --url http://localhost:3001` e use a URL `https://...trycloudflare.com` em `PUBLIC_MEDIA_BASE_URL`.
-- **Deploy de verdade:** publique o servidor no Koyeb (grátis, sempre ligado), Northflank, Railway ou uma VPS e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
+- **Deploy de verdade:** publique o servidor no Render (grátis), Northflank (grátis com cartão), Railway ou uma VPS e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
 
 A rota guarda os arquivos no Postgres, o que é ótimo para capas. Para Reels grandes, prefira Cloudflare R2, Amazon S3 ou Supabase Storage e cole a URL pública. A rota `/media/:id` é pública por design: quem tiver o UUID consegue acessar o arquivo.
 
@@ -146,7 +146,7 @@ O prompt proíbe inventar fatos e pede resposta em JSON. Se a IA falhar, o paine
 ## Estrutura útil
 
 ```text
-server/config.mjs       origem pública (Koyeb, Railway ou PUBLIC_MEDIA_BASE_URL)
+server/config.mjs       origem pública (Render, Northflank, Railway ou PUBLIC_MEDIA_BASE_URL)
 server/sources.mjs      catálogo de feeds e metadados
 server/feeds.mjs        leitura e limpeza dos RSS
 server/relevance.mjs    pontuação de afinidade das manchetes

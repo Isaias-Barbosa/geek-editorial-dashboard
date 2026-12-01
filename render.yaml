@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: nexo-geek-dashboard
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: INSTAGRAM_USER_ID
+        value: "17841435850181820"
+      - key: INSTAGRAM_ACCESS_TOKEN
+        sync: false
+      - key: INSTAGRAM_GRAPH_VERSION
+        value: v23.0
+      - key: SYNC_INTERVAL_MINUTES
+        value: "60"
+      - key: SYNC_ON_START
+        value: "true"
+      - key: MEDIA_MAX_MB
+        value: "20"
