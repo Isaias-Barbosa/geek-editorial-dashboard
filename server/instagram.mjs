@@ -1,7 +1,8 @@
+import { publicBaseUrl } from './config.mjs';
+
 const graphVersion = process.env.INSTAGRAM_GRAPH_VERSION ?? 'v23.0';
 const userId = process.env.INSTAGRAM_USER_ID ?? '';
 const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN ?? '';
-const publicBaseUrl = process.env.PUBLIC_MEDIA_BASE_URL ?? '';
 
 export class PublishError extends Error {
   constructor(message, status = 400, code = 'publish_error') {

@@ -1,3 +1,4 @@
+import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured, sql } from './db.mjs';
 import { ensureSchema } from './migrate.mjs';
 
@@ -8,8 +9,6 @@ export const mediaMaxMb = Number.isFinite(configuredMaxMb) && configuredMaxMb > 
 export const imageMaxBytes = Math.min(8, mediaMaxMb) * 1024 * 1024;
 export const mediaMaxBytes = mediaMaxMb * 1024 * 1024;
 
-// Origem pública do próprio painel/servidor. Nunca é a URL do Neon.
-export const publicBaseUrl = (process.env.PUBLIC_MEDIA_BASE_URL ?? '').replace(/\/+$/, '');
 export const mediaPublishable = Boolean(publicBaseUrl);
 
 const extensionByMime = {

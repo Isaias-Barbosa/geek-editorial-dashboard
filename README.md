@@ -13,6 +13,43 @@ O projeto não publica nada sozinho por padrão. A publicação automática é o
 
 Se o banco já existia, nenhum dado é apagado: as colunas novas são adicionadas com `ADD COLUMN IF NOT EXISTS`.
 
+## Deploy grátis no Koyeb
+
+O Koyeb é a opção gratuita que mantém o serviço **sempre ligado**, sem dormir. Isso importa porque a fila de publicação roda dentro do processo: se o host hiberna, posts agendados atrasam.
+
+Plano Free (Starter): 1 web service, 512 MB de RAM, 0.1 vCPU, 2 GB de disco, sem cartão de crédito. O build usa o `Dockerfile` do repositório.
+
+1. Envie o repositório para o GitHub (o `.env` fica de fora).
+2. Em [app.koyeb.com](https://app.koyeb.com), crie **Create Service → Web Service** e conecte o repositório.
+3. Builder: **Dockerfile**. Instance: **Free**. Região: Frankfurt ou Washington, D.C. Port: **8000**. Health check: **/api/health**.
+4. Em **Environment variables**, configure:
+   ```env
+   DATABASE_URL=postgresql://...
+   INSTAGRAM_USER_ID=17841435850181820
+   INSTAGRAM_ACCESS_TOKEN=...
+   INSTAGRAM_GRAPH_VERSION=v23.0
+   SYNC_INTERVAL_MINUTES=60
+   SYNC_ON_START=true
+   MEDIA_MAX_MB=20
+   ```
+   `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Koyeb define `KOYEB_PUBLIC_DOMAIN` e o servidor monta `https://<domínio>` sozinho. Para domínio próprio, defina a URL completa.
+5. Faça o deploy e abra `https://<app>.koyeb.app/api/health`. Confirme `instagram.configured: true` e `media.publishable: true`.
+
+Observações do plano free: o build precisa caber em 512 MB de RAM (o `Dockerfile` usa duas etapas e instala só dependências de produção no runtime); se o cadastro oferecer o trial Pro, faça downgrade para **Starter** para não virar cobrança.
+
+Alternativa: **Northflank Sandbox** também é sempre ligado e dá até US$ 20/mês de recursos, mas exige um meio de pagamento válido no cadastro. **Render Free** não serve aqui: além de dormir após 15 minutos, o limite mensal da sua conta já foi atingido.
+
+## Deploy no Railway (pago)
+
+O Railway Free dá só US$ 1/mês de crédito e dorme após 5–10 minutos, então na prática o Railway só serve no plano **Hobby (US$ 5/mês)**. O `railway.json` já está pronto:
+
+1. **New Project → Deploy from GitHub Repo** e escolha o repositório.
+2. O `railway.json` define `npm run build` e `npm start`. O build gera `dist/` e o Express serve o painel na mesma origem da API.
+3. Configure as mesmas variáveis acima. `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Railway define `RAILWAY_PUBLIC_DOMAIN`.
+4. Em **Settings → Networking**, gere o domínio público (`*.up.railway.app`).
+
+Não é necessário volume: as mídias ficam no Neon. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
+
 ## O que já funciona
 
 - **Radar de notícias** com 55 feeds RSS ativos de anime, games, cinema/séries, quadrinhos, tecnologia e cultura pop.
@@ -78,7 +115,7 @@ Fluxo:
 Enquanto o painel rodar apenas em `localhost`, a Meta não alcança a mídia. Duas saídas:
 
 - **Túnel HTTPS para testar:** instale o cloudflared (`winget install --id Cloudflare.cloudflared`), rode `cloudflared tunnel --url http://localhost:3001` e use a URL `https://...trycloudflare.com` em `PUBLIC_MEDIA_BASE_URL`.
-- **Deploy de verdade:** publique o servidor (Render, Railway, Fly.io ou uma VPS) e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
+- **Deploy de verdade:** publique o servidor no Koyeb (grátis, sempre ligado), Northflank, Railway ou uma VPS e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
 
 A rota guarda os arquivos no Postgres, o que é ótimo para capas. Para Reels grandes, prefira Cloudflare R2, Amazon S3 ou Supabase Storage e cole a URL pública. A rota `/media/:id` é pública por design: quem tiver o UUID consegue acessar o arquivo.
 
@@ -109,6 +146,7 @@ O prompt proíbe inventar fatos e pede resposta em JSON. Se a IA falhar, o paine
 ## Estrutura útil
 
 ```text
+server/config.mjs       origem pública (Koyeb, Railway ou PUBLIC_MEDIA_BASE_URL)
 server/sources.mjs      catálogo de feeds e metadados
 server/feeds.mjs        leitura e limpeza dos RSS
 server/relevance.mjs    pontuação de afinidade das manchetes

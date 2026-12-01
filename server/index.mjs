@@ -1,6 +1,10 @@
 import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
 import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
@@ -115,6 +119,7 @@ app.get('/api/health', (_request, response) => {
       maxUploadMb: mediaMaxMb,
       publishable: mediaPublishable,
       publicBaseUrlConfigured: mediaPublishable,
+      publicOrigin: publicBaseUrl || null,
     },
     autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
   });
@@ -414,6 +419,28 @@ app.get('/media/:file', async (request, response) => {
     response.status(500).end();
   }
 });
+
+// Em produção o próprio Express serve o build do Vite (dist), então painel,
+// API e /media ficam na mesma origem HTTPS.
+const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+if (fs.existsSync(path.join(distDir, 'index.html'))) {
+  app.use(express.static(distDir, {
+    index: false,
+    setHeaders(response, filePath) {
+      response.setHeader(
+        'Cache-Control',
+        filePath.includes(`${path.sep}assets${path.sep}`)
+          ? 'public, max-age=31536000, immutable'
+          : 'no-cache',
+      );
+    },
+  }));
+  app.use((request, response, next) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return next();
+    if (request.path.startsWith('/api') || request.path.startsWith('/media')) return next();
+    response.sendFile(path.join(distDir, 'index.html'));
+  });
+}
 
 app.use((error, _request, response, _next) => {
   if (error?.type === 'entity.too.large') {
