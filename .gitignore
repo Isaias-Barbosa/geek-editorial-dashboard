@@ -1,0 +1,17 @@
+# dependências e cache
+node_modules/
+.vite/
+
+# build
+dist/
+*.tsbuildinfo
+
+# segredos locais
+.env
+.env.local
+.env.*.local
+
+# sistema e logs
+.DS_Store
+Thumbs.db
+*.log
