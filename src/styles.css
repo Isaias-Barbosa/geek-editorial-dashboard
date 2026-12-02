@@ -219,3 +219,88 @@ code { background: #2a2633; padding: 1px 4px; border-radius: 4px; color: #ffb39f
   .radar-card { grid-template-columns: 96px minmax(0, 1fr); }
 }
 
+/* Home · refinamento e gerador de curiosidades */
+.topbar-subtitle { margin: 7px 0 0; color: #9792a1; font-size: 12px; }
+.summary-grid { margin: 34px 0 26px; }
+.summary-card { position: relative; overflow: hidden; }
+.summary-card::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, #fa6d50, #b8359e, transparent);
+  opacity: .55;
+}
+.curiosity-panel {
+  margin: 0 0 38px;
+  padding: 20px;
+  border: 1px solid #3a3144;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(94, 53, 91, .32), rgba(22, 21, 29, .92) 55%);
+}
+.curiosity-heading { display: flex; justify-content: space-between; gap: 18px; align-items: flex-start; }
+.curiosity-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.04em; }
+.curiosity-heading p:last-child { margin: 8px 0 0; max-width: 640px; color: #a39dab; font-size: 12px; line-height: 1.6; }
+.curiosity-badge {
+  flex: 0 0 auto;
+  border: 1px solid #4a3a53;
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: #d9b3e8;
+  background: #2c2334;
+  font: 9px 'DM Mono', monospace;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.curiosity-form { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-top: 16px; }
+.curiosity-form label { display: grid; gap: 5px; }
+.curiosity-form label span { color: #a6a0ae; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.curiosity-form select, .curiosity-form input {
+  width: 100%;
+  border: 1px solid #403946;
+  border-radius: 8px;
+  background: #211f28;
+  color: #f4f1f5;
+  font: 12px Manrope, sans-serif;
+  outline: none;
+  padding: 10px;
+}
+.curiosity-form select:focus, .curiosity-form input:focus { border-color: #ff947c; }
+.curiosity-form button { white-space: nowrap; padding: 11px 16px; }
+.curiosity-error { margin: 12px 0 0; color: #ff9a90; font-size: 11px; }
+.curiosity-placeholder {
+  margin: 16px 0 0;
+  padding: 13px;
+  border: 1px dashed #393240;
+  border-radius: 8px;
+  color: #8f8a98;
+  font-size: 11px;
+}
+.curiosity-result { margin-top: 16px; padding: 17px; border: 1px solid #43384d; border-radius: 10px; background: rgba(24, 22, 31, .75); }
+.curiosity-result-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.curiosity-kicker { color: #ffa088; font: 9px 'DM Mono', monospace; letter-spacing: .12em; }
+.curiosity-provider { color: #8f8a98; font-size: 9px; }
+.curiosity-result h3 { margin: 8px 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.2; }
+.curiosity-fact { margin: 0; color: #b9b3c1; font-size: 12px; line-height: 1.65; }
+.curiosity-caption { margin-top: 12px; }
+.curiosity-caption summary { cursor: pointer; color: #fc927d; font-size: 11px; font-weight: 700; }
+.curiosity-caption pre {
+  white-space: pre-wrap;
+  margin: 10px 0 0;
+  padding: 12px;
+  border: 1px solid #2e2a36;
+  border-radius: 8px;
+  background: #14131a;
+  color: #d8d3df;
+  font: 11px/1.6 Manrope, sans-serif;
+}
+.curiosity-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.curiosity-actions .secondary-button, .curiosity-actions .primary-button { font-size: 11px; padding: 9px 12px; }
+.curiosity-note { margin: 12px 0 0; color: #837e8b; font-size: 10px; }
+
+@media (max-width: 840px) {
+  .curiosity-form { grid-template-columns: 1fr; }
+  .curiosity-heading { display: grid; }
+}
+

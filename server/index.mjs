@@ -39,7 +39,7 @@ import {
   updateContentItemStatus,
 } from './repository.mjs';
 import { findSource, sourceCategories, sources } from './sources.mjs';
-import { generateStudio } from './studio.mjs';
+import { generateCuriosity, generateStudio } from './studio.mjs';
 
 const app = express();
 const validContentTypes = new Set(['carousel', 'reel', 'news', 'comparison', 'art']);
@@ -316,6 +316,17 @@ app.post('/api/content/:contentId/generate', async (request, response) => {
     response.json({ generated });
   } catch {
     response.status(500).json({ error: 'Não foi possível gerar o conteúdo agora.' });
+  }
+});
+
+app.post('/api/curiosity', async (request, response) => {
+  try {
+    const category = String(request.body?.category ?? 'geek').trim();
+    const topic = String(request.body?.topic ?? '').trim();
+    const curiosity = await generateCuriosity({ category, topic });
+    response.json({ curiosity });
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível gerar a curiosidade.' });
   }
 });
 

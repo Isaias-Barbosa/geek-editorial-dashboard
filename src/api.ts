@@ -258,3 +258,12 @@ export async function uploadMedia(file: File) {
   });
   return payload.media;
 }
+
+export async function generateCuriosity(input: { category?: string; topic?: string }) {
+  const payload = await request<{ curiosity: import('./types').CuriosityResult }>('/api/curiosity', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload.curiosity;
+}

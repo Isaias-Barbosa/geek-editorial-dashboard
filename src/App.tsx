@@ -14,12 +14,13 @@ import {
   updateContentStatus,
 } from './api';
 import { CalendarView } from './components/CalendarView';
+import { CuriosityGenerator } from './components/CuriosityGenerator';
 import { DetailPanel } from './components/DetailPanel';
 import { PipelineBoard } from './components/PipelineBoard';
 import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
 import { StatsView } from './components/StatsView';
-import type { ContentFormat, ContentItem, ContentStatus, InstagramStatus, ProductionFields, Stats, StudioResult } from './types';
+import type { ContentFormat, ContentItem, ContentStatus, CuriosityResult, InstagramStatus, ProductionFields, Stats, StudioResult } from './types';
 
 export default function App() {
   const [items, setItems] = useState<ContentItem[]>([]);
@@ -69,6 +70,28 @@ export default function App() {
     setSelectedItem(contentItem);
     setCurrentView('Visão geral');
     setFeedback('Pauta criada a partir da manchete, com a fonte vinculada.');
+    refreshStats();
+  }
+
+  async function createFromCuriosity(curiosity: CuriosityResult) {
+    const draft = await createContent({
+      title: curiosity.headline,
+      brief: curiosity.fact,
+      contentType: 'carousel',
+    });
+    const updatedItem = await updateContentDetails(draft.id, {
+      title: curiosity.headline,
+      brief: curiosity.fact,
+      headline: curiosity.headline,
+      caption: curiosity.caption,
+      hashtags: curiosity.hashtags,
+      artPrompt: curiosity.artPrompt,
+      generationProvider: curiosity.provider,
+    });
+    setItems((currentItems) => [updatedItem, ...currentItems]);
+    setSelectedItem(updatedItem);
+    setCurrentView('Visão geral');
+    setFeedback('Pauta criada a partir de uma curiosidade. Revise os fatos e aprove.');
     refreshStats();
   }
 
@@ -138,12 +161,22 @@ export default function App() {
     ['Próxima publicação', nextScheduled?.scheduledAt ?? '—', nextScheduled ? nextScheduled.format.toLowerCase() : 'Nada agendado'],
   ];
 
+  const todayLabel = useMemo(() => new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'long',
+  }).format(new Date()), []);
+
   return (
     <main className="app-shell">
       <Sidebar currentView={currentView} onChangeView={setCurrentView} />
       <section className="workspace">
         <header className="topbar">
-          <div><p className="eyebrow">PAINEL EDITORIAL</p><h1>Olá, criador <span>✦</span></h1></div>
+          <div>
+            <p className="eyebrow">PAINEL EDITORIAL · {todayLabel}</p>
+            <h1>Olá, criador <span>✦</span></h1>
+            <p className="topbar-subtitle">Radar, estúdio e agenda em uma página só. O próximo post começa aqui.</p>
+          </div>
           <div className="topbar-actions">
             <button className="secondary-button" disabled={syncing} onClick={handleSyncAll} type="button">
               {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
@@ -166,6 +199,7 @@ export default function App() {
                 <article className="summary-card" key={label}><p>{label}</p><strong>{value}</strong><small>{detail}</small></article>
               ))}
             </section>
+            <CuriosityGenerator onCreateContent={createFromCuriosity} />
             <div className="section-heading">
               <div>
                 <p className="eyebrow">{currentView === 'Pautas' ? 'TODAS AS PAUTAS' : 'SEU FLUXO'}</p>

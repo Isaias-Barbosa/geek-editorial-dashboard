@@ -112,3 +112,13 @@ export type ProductionFields = {
   videoUrl?: string;
   generationProvider?: string;
 };
+
+export type CuriosityResult = {
+  headline: string;
+  fact: string;
+  caption: string;
+  hashtags: string;
+  artPrompt: string;
+  provider: string;
+  notes: string;
+};
