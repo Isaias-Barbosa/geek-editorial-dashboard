@@ -1,8 +1,12 @@
-import type { InstagramStatus, Stats } from '../types';
+import type { HealthStatus, InstagramStatus, MaintenanceStatus, Stats } from '../types';
 
 type StatsViewProps = {
   stats: Stats | null;
   instagram: InstagramStatus | null;
+  health: HealthStatus | null;
+  maintenance: MaintenanceStatus | null;
+  cleaning: boolean;
+  onCleanup: () => Promise<void>;
 };
 
 const formatLabels: Record<string, string> = {
@@ -23,7 +27,26 @@ const categoryLabels: Record<string, string> = {
   official: 'Fontes primárias',
 };
 
-export function StatsView({ stats, instagram }: StatsViewProps) {
+function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatWhen(value?: string | null) {
+  if (!value) return 'nunca';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'nunca';
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
+}
+
+export function StatsView({ stats, instagram, health, maintenance, cleaning, onCleanup }: StatsViewProps) {
   if (!stats) return <p className="empty-state">Carregando métricas…</p>;
 
   const totalByFormat = stats.byFormat.reduce((total, row) => total + row.count, 0) || 1;
@@ -92,6 +115,57 @@ export function StatsView({ stats, instagram }: StatsViewProps) {
               <p className="muted">A imagem precisa estar em uma URL pública HTTPS acessível pela Meta. Conta profissional do Instagram e permissões de conteúdo são obrigatórias.</p>
             </>
           )}
+        </article>
+
+        <article className="stats-panel maintenance-panel">
+          <div className="stats-panel-heading">
+            <h3>Armazenamento e limpeza</h3>
+            <span className={maintenance?.r2Configured ? 'connected' : 'disconnected'}>
+              {maintenance?.r2Configured ? 'R2 ativo' : 'Neon'}
+            </span>
+          </div>
+          {maintenance ? (
+            <>
+              <div className="maintenance-cards">
+                <div>
+                  <span>Vídeos no R2</span>
+                  <strong>{formatBytes(maintenance.media.r2Bytes)}</strong>
+                  <small>{maintenance.media.r2Count} arquivo(s)</small>
+                </div>
+                <div>
+                  <span>Imagens no Neon</span>
+                  <strong>{formatBytes(maintenance.media.dbBytes)}</strong>
+                  <small>{maintenance.media.dbCount} arquivo(s)</small>
+                </div>
+                <div>
+                  <span>Aguardando limpeza</span>
+                  <strong>{maintenance.media.pendingPublishedVideos}</strong>
+                  <small>vídeo(s) publicado(s)</small>
+                </div>
+              </div>
+              <p>
+                A limpeza automática roda uma vez por dia. Remove vídeos de pautas publicadas há mais de {maintenance.afterHours}h
+                {' '}e mídias sem uso há mais de {maintenance.orphanDays} dias.
+              </p>
+              <p className="muted">
+                Última execução: {formatWhen(maintenance.lastRunAt)}
+                {maintenance.lastSummary
+                  ? ` · ${maintenance.lastSummary.videosRemoved} vídeo(s), ${maintenance.lastSummary.orphansRemoved} órfão(s), ${maintenance.lastSummary.failures} falha(s)`
+                  : ''}
+              </p>
+              <button className="secondary-button" disabled={cleaning || !maintenance.enabled} onClick={() => { void onCleanup(); }} type="button">
+                {cleaning ? 'Limpando…' : 'Verificar e limpar agora'}
+              </button>
+              {!maintenance.enabled ? <p className="muted">Limpeza desativada por MEDIA_CLEANUP_ENABLED=false.</p> : null}
+            </>
+          ) : (
+            <p className="empty-state">Carregando status de armazenamento…</p>
+          )}
+          <p className="muted">
+            Limite atual: {health?.media.videoMaxUploadMb ?? health?.media.maxUploadMb ?? 20} MB por vídeo e{' '}
+            {health?.media.imageMaxUploadMb ?? 8} MB por imagem. Uploads de vídeo vão para o R2 quando configurado;
+            imagens continuam no Neon.
+          </p>
         </article>
 
         <article className="stats-panel">

@@ -1,15 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured, sql } from './db.mjs';
 import { ensureSchema } from './migrate.mjs';
+import { deleteFromR2, r2Configured, uploadToR2 } from './storage.mjs';
 
-// A Meta aceita imagens de até 8 MB. Para vídeos, o teto é configurável
-// porque o Reel costuma ser bem maior que uma capa.
-const configuredMaxMb = Number(process.env.MEDIA_MAX_MB ?? 20);
-export const mediaMaxMb = Number.isFinite(configuredMaxMb) && configuredMaxMb > 0 ? configuredMaxMb : 20;
-export const imageMaxBytes = Math.min(8, mediaMaxMb) * 1024 * 1024;
+// Imagens pequenas continuam no Neon (limite de 8 MB da Meta).
+// Vídeos vão para o R2 quando configurado; sem R2, caem no Neon com teto de 20 MB.
+const dbVideoLimitMb = 20;
+const configuredMaxMb = Number(process.env.MEDIA_MAX_MB ?? (r2Configured ? 100 : dbVideoLimitMb));
+export const mediaMaxMb = Number.isFinite(configuredMaxMb) && configuredMaxMb > 0 ? configuredMaxMb : (r2Configured ? 100 : dbVideoLimitMb);
+export const imageMaxMb = Math.min(8, mediaMaxMb);
+export const videoMaxMb = r2Configured ? mediaMaxMb : Math.min(mediaMaxMb, dbVideoLimitMb);
+export const imageMaxBytes = imageMaxMb * 1024 * 1024;
 export const mediaMaxBytes = mediaMaxMb * 1024 * 1024;
+export const videoStorage = r2Configured ? 'r2' : 'neon';
 
-export const mediaPublishable = Boolean(publicBaseUrl);
+export const mediaPublishable = Boolean(publicBaseUrl) || r2Configured;
 
 const extensionByMime = {
   'image/jpeg': 'jpg',
@@ -35,10 +41,12 @@ export function mediaError(mimeType, byteSize) {
   if (!mimeType) return 'Formato não aceito. Envie JPG, PNG, WebP, MP4 ou MOV.';
   if (!Number.isFinite(byteSize) || byteSize <= 0) return 'O arquivo está vazio.';
   const isImage = mimeType.startsWith('image/');
-  const limit = isImage ? imageMaxBytes : mediaMaxBytes;
+  const limit = isImage ? imageMaxBytes : videoMaxMb * 1024 * 1024;
   if (byteSize > limit) {
     const limitMb = Math.round((limit / (1024 * 1024)) * 10) / 10;
-    return `Arquivo grande demais para este tipo (máximo ${limitMb} MB). Para Reels maiores, use uma URL pública de armazenamento.`;
+    return isImage
+      ? `Imagem grande demais (máximo ${limitMb} MB).`
+      : `Vídeo grande demais (máximo ${limitMb} MB). Configure o Cloudflare R2 para enviar Reels maiores.`;
   }
   return null;
 }
@@ -70,20 +78,55 @@ export async function saveMedia({ buffer, mimeType, filename }) {
   if (!databaseConfigured || !sql) throw new Error('Banco de dados não configurado.');
   await ensureSchema();
   const safeName = sanitizeFilename(filename);
+  const id = randomUUID();
+  const isVideo = mimeType.startsWith('video/');
+
+  if (isVideo && r2Configured) {
+    if (buffer.length > mediaMaxBytes) {
+      throw new Error(`Vídeo acima do limite de ${mediaMaxMb} MB.`);
+    }
+    const objectKey = `media/${id}.${extensionByMime[mimeType]}`;
+    const publicUrl = await uploadToR2({ key: objectKey, buffer, mimeType });
+    try {
+      await sql`
+        INSERT INTO media_files (id, filename, mime_type, byte_size, data, storage, object_key, public_url)
+        VALUES (${id}, ${safeName}, ${mimeType}, ${buffer.length}, NULL, 'r2', ${objectKey}, ${publicUrl})
+      `;
+    } catch (error) {
+      // Se o banco falhar depois do upload, não deixe um objeto pago/órfão no R2.
+      await deleteFromR2(objectKey).catch((cleanupError) => {
+        console.error(`[mídia] falha ao remover objeto órfão ${objectKey} do R2:`, cleanupError);
+      });
+      throw error;
+    }
+    return {
+      id,
+      filename: safeName,
+      mimeType,
+      byteSize: buffer.length,
+      path: mediaPath(id, mimeType),
+      publicUrl,
+      storage: 'r2',
+    };
+  }
+
+  if (isVideo && buffer.length > dbVideoLimitMb * 1024 * 1024) {
+    throw new Error('Vídeos acima de 20 MB exigem o Cloudflare R2 configurado.');
+  }
+
   const base64 = buffer.toString('base64');
-  const rows = await sql`
-    INSERT INTO media_files (filename, mime_type, byte_size, data)
-    VALUES (${safeName}, ${mimeType}, ${buffer.length}, decode(${base64}, 'base64'))
-    RETURNING id
+  await sql`
+    INSERT INTO media_files (id, filename, mime_type, byte_size, data, storage)
+    VALUES (${id}, ${safeName}, ${mimeType}, ${buffer.length}, decode(${base64}, 'base64'), 'db')
   `;
-  const id = rows[0]?.id;
-  if (!id) throw new Error('O banco não retornou o identificador da mídia.');
   return {
     id,
     filename: safeName,
     mimeType,
     byteSize: buffer.length,
-    path: mediaPath(id, mimeType, safeName),
+    path: mediaPath(id, mimeType),
+    publicUrl: null,
+    storage: 'db',
   };
 }
 
@@ -92,6 +135,7 @@ export async function loadMedia(id) {
   await ensureSchema();
   const rows = await sql`
     SELECT id, filename, mime_type AS "mimeType", byte_size AS "byteSize",
+           storage, object_key AS "objectKey", public_url AS "publicUrl",
            encode(data, 'base64') AS data
     FROM media_files
     WHERE id = ${id}
@@ -101,12 +145,22 @@ export async function loadMedia(id) {
   if (!row) return null;
   return {
     ...row,
-    buffer: Buffer.from(row.data, 'base64'),
+    buffer: row.data ? Buffer.from(row.data, 'base64') : null,
   };
 }
 
 export async function deleteMedia(id) {
   if (!databaseConfigured || !sql) return false;
+  const [row] = await sql`
+    SELECT storage, object_key AS "objectKey"
+    FROM media_files
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  if (!row) return false;
+  if (row.storage === 'r2' && row.objectKey) {
+    await deleteFromR2(row.objectKey);
+  }
   const rows = await sql`DELETE FROM media_files WHERE id = ${id} RETURNING id`;
   return rows.length > 0;
 }

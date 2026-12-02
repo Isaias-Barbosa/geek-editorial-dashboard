@@ -361,3 +361,350 @@ export async function generateCuriosity(input = {}) {
     };
   }
 }
+
+const comparisonCriteria = {
+  anime: ['História e ritmo', 'Construção de mundo', 'Personagens', 'Animação e trilha', 'Episódios filler', 'Legado'],
+  games: ['Gameplay', 'Exclusivos', 'História e campanha', 'Serviços e assinatura', 'Desempenho', 'Preço e custo'],
+  cinema: ['Roteiro', 'Elenco e atuação', 'Ritmo e direção', 'Efeitos e visual', 'Trilha sonora', 'Impacto cultural'],
+  comics: ['Roteiro', 'Arte', 'Personagens', 'Universo compartilhado', 'Acessibilidade', 'Adaptações'],
+  tech: ['Desempenho', 'Design e construção', 'Software e recursos', 'Bateria e autonomia', 'Ecossistema', 'Preço'],
+  geek: ['Originalidade', 'Impacto cultural', 'Personagens', 'Acessibilidade', 'Comunidade', 'Legado'],
+};
+
+// Comparativos prontos para pares populares. Os textos usam {left}/{right}
+// para continuarem corretos mesmo quando o usuário inverte a ordem.
+const comparisonSeeds = [
+  {
+    category: 'games',
+    left: 'PlayStation 5',
+    right: 'Xbox Series X',
+    headline: '{left} x {right}: qual console combina com você?',
+    summary: 'Os dois são consoles de nova geração, com jogos em alta qualidade e carregamentos curtos. A escolha passa menos pelo hardware e mais pelo catálogo, serviço e custo.',
+    criteria: [
+      { label: 'Exclusivos', left: 'Franquias single-player e experiências cinematográficas são o principal diferencial.', right: 'Menos exclusivos de peso, mas com estúdios variados e lançamentos no Game Pass.', winner: 'left' },
+      { label: 'Serviços e assinatura', left: 'Tem catálogo próprio, porém sem lançamentos first-party no dia um.', right: 'O Game Pass inclui jogos first-party no lançamento e uma biblioteca enorme.', winner: 'right' },
+      { label: 'Retrocompatibilidade', left: 'Roda a biblioteca de PS4 com melhorias.', right: 'Abre jogos de várias gerações Xbox.', winner: 'right' },
+      { label: 'Desempenho', left: 'SSD rápido e carregamentos curtos.', right: 'Hardware potente e boa entrega de taxa de quadros.', winner: 'tie' },
+      { label: 'Preço e custo', left: 'Console e jogos caros no Brasil, com promoções pontuais.', right: 'A assinatura reduz o custo por jogo, mas o console também é caro.', winner: 'tie' },
+    ],
+    verdict: 'Se exclusivos narrativos pesam mais, {left} é a escolha natural. Se você quer testar muitos jogos pagando menos por título, {right} e o Game Pass fazem mais sentido. O vencedor depende do seu jeito de jogar.',
+  },
+  {
+    category: 'anime',
+    left: 'Naruto',
+    right: 'One Piece',
+    headline: '{left} x {right}: duas eras dos animes de aventura',
+    summary: 'Duas obras gigantes do shounen com propostas diferentes: uma história concluída e outra em andamento, ambas com fandoms enormes e influência duradoura.',
+    criteria: [
+      { label: 'História e conclusão', left: 'Trama fechada, com começo, meio e fim definidos.', right: 'História em andamento, com mistérios e arcos novos.', winner: 'tie' },
+      { label: 'Construção de mundo', left: 'Mundo ninja com aldeias, clãs e sistema de poder bem delimitado.', right: 'Mares, ilhas e tripulações em expansão constante.', winner: 'tie' },
+      { label: 'Personagens', left: 'Núcleo menor, com arcos de evolução marcantes.', right: 'Elenco enorme, com destaque para diferentes tripulações.', winner: 'tie' },
+      { label: 'Episódios filler', left: 'Tem blocos de filler e flashbacks que podem quebrar o ritmo.', right: 'Episódios e arcos longos, com pausas e recapitulações.', winner: 'tie' },
+      { label: 'Legado', left: 'Influenciou uma geração de animes, jogos e cosplays.', right: 'É um dos maiores fenômenos de longa duração do mercado.', winner: 'tie' },
+    ],
+    verdict: 'Naruto é a escolha para quem quer uma jornada completa e um sistema de poder fechado. One Piece é para quem gosta de aventura longa e mundo em expansão. Comparar os dois é comparar dois modelos de shounen, não dois erros e acertos.',
+  },
+  {
+    category: 'comics',
+    left: 'Marvel',
+    right: 'DC',
+    headline: '{left} x {right}: qual universo tem a sua cara?',
+    summary: 'As duas maiores editoras de super-heróis dos EUA têm abordagens diferentes: uma aposta em universo compartilhado e humor; a outra em ícones e tons variados.',
+    criteria: [
+      { label: 'Universo compartilhado', left: 'Continuidade interligada e eventos que atravessam várias séries.', right: 'Universo com continuidade, mas menos dependente de eventos para entender cada herói.', winner: 'left' },
+      { label: 'Personagens', left: 'Heróis populares e presença forte no cinema.', right: 'Ícones fundadores do gênero, como Superman, Batman e Mulher-Maravilha.', winner: 'tie' },
+      { label: 'Arte e gêneros', left: 'Super-heróis, espionagem, cosmic e humor.', right: 'Do noir do Batman ao horror do Monstro do Pântano.', winner: 'right' },
+      { label: 'Acessibilidade', left: 'Eventos enormes podem exigir leitura prévia.', right: 'Séries solo e graphic novels facilitam começar.', winner: 'right' },
+      { label: 'Adaptações', left: 'Universo cinematográfico consolidado e serializado.', right: 'Filmes e séries com tons e continuidades independentes.', winner: 'tie' },
+    ],
+    verdict: 'Marvel entrega escala e interligação; DC oferece ícones e histórias solo que funcionam como porta de entrada. Para começar, escolha pelo personagem que te chama mais atenção, não pela editora.',
+  },
+];
+
+function normalizeComparisonName(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function fillComparisonText(value, left, right) {
+  return String(value ?? '')
+    .replace(/\{left\}/g, left)
+    .replace(/\{right\}/g, right);
+}
+
+function swapWinner(winner) {
+  if (winner === 'left') return 'right';
+  if (winner === 'right') return 'left';
+  return 'tie';
+}
+
+function findComparisonSeed(left, right) {
+  const pair = `${normalizeComparisonName(left)}|${normalizeComparisonName(right)}`;
+  for (const seed of comparisonSeeds) {
+    if (`${normalizeComparisonName(seed.left)}|${normalizeComparisonName(seed.right)}` === pair) {
+      return { seed, swapped: false };
+    }
+    if (`${normalizeComparisonName(seed.right)}|${normalizeComparisonName(seed.left)}` === pair) {
+      return { seed, swapped: true };
+    }
+  }
+  return null;
+}
+
+function composeComparison({
+  category,
+  left,
+  right,
+  headline,
+  summary,
+  criteria,
+  verdict,
+  hashtags,
+  caption,
+  carousel,
+  script,
+  artPrompt,
+  provider,
+  notes,
+}) {
+  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const cleanCriteria = (Array.isArray(criteria) ? criteria : [])
+    .slice(0, 6)
+    .map((criterion, index) => ({
+      label: trimSentence(criterion?.label || `Critério ${index + 1}`, 60),
+      left: trimSentence(criterion?.left || 'Sem informação conferida.', 260),
+      right: trimSentence(criterion?.right || 'Sem informação conferida.', 260),
+      winner: ['left', 'right', 'tie'].includes(criterion?.winner) ? criterion.winner : 'tie',
+    }));
+  const finalCriteria = cleanCriteria.length ? cleanCriteria : comparisonCriteria.geek.map((criterionLabel) => ({
+    label: criterionLabel,
+    left: 'Complete com um fato conferido.',
+    right: 'Complete com um fato conferido.',
+    winner: 'tie',
+  }));
+  const finalHashtags = String(hashtags || hashtagsFor({ format: 'Comparativo' }, [{ category }])).trim();
+  const finalHeadline = trimSentence(headline || `${left} x ${right}: qual escolher?`, 90);
+  const finalSummary = trimSentence(summary || `Comparativo entre ${left} e ${right} em ${label}.`, 320);
+  const finalVerdict = trimSentence(verdict || 'A escolha depende do que você valoriza. Compare os critérios e decida pelo seu perfil.', 480);
+
+  const defaultCaption = [
+    `⚖️ ${finalHeadline}`,
+    '',
+    finalSummary,
+    '',
+    finalVerdict,
+    '',
+    'Qual lado você escolhe? Comenta aqui e marca alguém para debater. 👇',
+    '',
+    finalHashtags,
+  ].join('\n');
+
+  const defaultCarousel = [
+    `${left} x ${right}`,
+    finalSummary,
+    ...finalCriteria.slice(0, 4).map((criterion) => [
+      criterion.label,
+      `${left}: ${criterion.left}`,
+      `${right}: ${criterion.right}`,
+    ].join('\n')),
+    `Veredito\n${finalVerdict}`,
+  ].slice(0, 7);
+
+  const defaultScript = [
+    `ROTEIRO DE REEL · COMPARATIVO · 30 SEGUNDOS`,
+    '',
+    `CENA 1 · 0–4s · GANCHO`,
+    `Texto na tela: "${left} x ${right}: qual escolher?"`,
+    `Narração: "Coloquei ${left} e ${right} lado a lado. Vem ver o que muda na prática."`,
+    `Visual: tela dividida com os dois nomes e movimento de câmera.`,
+    '',
+    `CENA 2 · 4–12s · LADO A`,
+    `Narração: "${left} se destaca em ${finalCriteria[0]?.label ?? 'pontos principais'}: ${finalCriteria[0]?.left ?? ''}"`,
+    `Visual: cards com no máximo três palavras por ponto.`,
+    '',
+    `CENA 3 · 12–22s · LADO B`,
+    `Narração: "Do outro lado, ${right} responde em ${finalCriteria[1]?.label ?? 'outros critérios'}: ${finalCriteria[1]?.right ?? ''}"`,
+    `Visual: transição em split screen e destaque para o critério decisivo.`,
+    '',
+    `CENA 4 · 22–30s · VEREDITO + CTA`,
+    `Narração: "${finalVerdict}"`,
+    `Visual: os dois nomes juntos, pergunta na tela e chamada para comentar.`,
+    '',
+    `LEGENDA: ${defaultCaption}`,
+    '',
+    'CRÉDITOS: use imagens próprias, licenciadas ou oficiais com permissão.',
+  ].join('\n');
+
+  const defaultArtPrompt = [
+    'Editorial comparison graphic, 1080x1350, split screen composition, premium geek culture magazine style,',
+    'dark charcoal background, bold modern typography area at the top, glowing coral and magenta accents, subtle grain,',
+    `left side theme: ${left}, right side theme: ${right}, category: ${label}, original abstract illustration,`,
+    'no copyrighted characters, no recognizable faces, no logos, no text baked into the image, no watermarks, high contrast, clean layout.',
+  ].join(' ');
+
+  const finalCarousel = (Array.isArray(carousel) ? carousel : [])
+    .map((slide) => trimSentence(slide, 420))
+    .filter(Boolean)
+    .slice(0, 7);
+  const finalScript = String(script || '').trim();
+
+  return {
+    category,
+    left,
+    right,
+    headline: finalHeadline,
+    summary: finalSummary,
+    criteria: finalCriteria,
+    verdict: finalVerdict,
+    caption: String(caption || defaultCaption).trim(),
+    hashtags: finalHashtags,
+    carousel: finalCarousel.length >= 3 ? finalCarousel : defaultCarousel,
+    script: finalScript.length > 80 ? finalScript : defaultScript,
+    artPrompt: String(artPrompt || defaultArtPrompt).trim(),
+    provider,
+    notes,
+  };
+}
+
+function buildTemplateComparison({ category, left, right }) {
+  const found = findComparisonSeed(left, right);
+  if (found) {
+    const { seed, swapped } = found;
+    return composeComparison({
+      category: seed.category,
+      left,
+      right,
+      headline: fillComparisonText(seed.headline, left, right),
+      summary: fillComparisonText(seed.summary, left, right),
+      criteria: seed.criteria.map((criterion) => ({
+        label: criterion.label,
+        left: swapped ? criterion.right : criterion.left,
+        right: swapped ? criterion.left : criterion.right,
+        winner: swapped ? swapWinner(criterion.winner) : criterion.winner,
+      })),
+      verdict: fillComparisonText(seed.verdict, left, right),
+      provider: 'template',
+      notes: 'Comparativo montado com um modelo local verificado. Confira os detalhes e atualize o que tiver mudado.',
+    });
+  }
+
+  const labels = comparisonCriteria[category] ?? comparisonCriteria.geek;
+  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const criteria = labels.map((criterion) => ({
+    label: criterion,
+    left: `Ponto forte de ${left} em ${criterion.toLowerCase()}: complete com um fato conferido.`,
+    right: `Ponto forte de ${right} em ${criterion.toLowerCase()}: complete com um fato conferido.`,
+    winner: 'tie',
+  }));
+
+  return composeComparison({
+    category,
+    left,
+    right,
+    headline: `${left} x ${right}: qual escolher?`,
+    summary: `Comparativo entre ${left} e ${right} em ${label}. Use os critérios abaixo para organizar os argumentos e chegar a um veredito justo.`,
+    criteria,
+    verdict: `Não existe vencedor universal entre ${left} e ${right}. A melhor escolha depende do que você valoriza: custo, história, desempenho ou comunidade.`,
+    provider: 'template',
+    notes: 'Modelo local criou a estrutura do comparativo. Preencha os critérios com fatos conferidos antes de publicar.',
+  });
+}
+
+async function generateComparisonWithOpenRouter({ category, left, right }, fallback) {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) return null;
+  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const prompt = [
+    'Você é editor de uma página brasileira de cultura geek no Instagram.',
+    'Monte um comparativo claro, útil e honesto entre dois lados. Não invente fatos, números, datas ou declarações.',
+    'Quando não tiver certeza de um dado específico, use uma avaliação qualitativa e segura em vez de inventar.',
+    'Não copie textos de terceiros. Escreva com palavras próprias.',
+    '',
+    'Responda SOMENTE com JSON válido neste formato:',
+    '{"headline":"...","summary":"...","criteria":[{"label":"...","left":"...","right":"...","winner":"left|right|tie"}],"verdict":"...","caption":"...","hashtags":"...","carousel":["..."],"script":"...","artPrompt":"..."}',
+    '',
+    'Regras:',
+    '- headline: até 80 caracteres, com os dois nomes.',
+    '- summary: 2 frases, até 320 caracteres.',
+    '- criteria: 4 a 6 critérios. "left" e "right" devem comparar o mesmo aspecto usando fatos seguros.',
+    '- winner: "left", "right" ou "tie" em cada critério.',
+    '- verdict: veredito equilibrado, explicando para qual perfil cada lado faz mais sentido.',
+    '- caption: legenda pronta para Instagram, com gancho, contexto, veredito e CTA. Sem hashtags dentro da legenda.',
+    '- hashtags: 8 a 10 hashtags separadas por espaço.',
+    '- carousel: 5 a 7 slides curtos, com um critério por slide quando possível.',
+    '- script: roteiro de Reel de 30 segundos em cenas, com narração e visual.',
+    '- artPrompt: prompt em inglês para capa 1080x1350 em split screen, sem personagens, rostos, logos protegidos ou texto embutido.',
+    '',
+    `Categoria: ${label}`,
+    `Lado A: ${left}`,
+    `Lado B: ${right}`,
+    '',
+    `Referência de estrutura (não copie literalmente):\n${JSON.stringify(fallback).slice(0, 2200)}`,
+  ].join('\n');
+
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': process.env.OPENROUTER_SITE_URL ?? 'http://localhost:5173',
+      'X-Title': 'Nexo Geek',
+    },
+    body: JSON.stringify({
+      model: process.env.OPENROUTER_EDITORIAL_MODEL ?? 'openai/gpt-4o-mini',
+      temperature: 0.65,
+      max_tokens: 2200,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (!response.ok) throw new Error(`OpenRouter respondeu ${response.status}.`);
+  const payload = await response.json();
+  return parseJsonResponse(payload?.choices?.[0]?.message?.content);
+}
+
+export async function generateComparison(input = {}) {
+  const category = Object.hasOwn(categoryLabels, input.category) ? input.category : 'geek';
+  const left = trimSentence(String(input.left ?? '').trim(), 80);
+  const right = trimSentence(String(input.right ?? '').trim(), 80);
+  if (!left || !right) throw new Error('Informe os dois lados do comparativo.');
+  if (normalizeComparisonName(left) === normalizeComparisonName(right)) {
+    throw new Error('Escolha dois lados diferentes para comparar.');
+  }
+
+  const fallback = buildTemplateComparison({ category, left, right });
+  const effectiveCategory = fallback.category || category;
+  if (!process.env.OPENROUTER_API_KEY) return fallback;
+
+  try {
+    const generated = await generateComparisonWithOpenRouter({ category: effectiveCategory, left, right }, fallback);
+    if (!generated) return fallback;
+    return composeComparison({
+      category: effectiveCategory,
+      left,
+      right,
+      headline: generated.headline || fallback.headline,
+      summary: generated.summary || fallback.summary,
+      criteria: Array.isArray(generated.criteria) && generated.criteria.length >= 3
+        ? generated.criteria
+        : fallback.criteria,
+      verdict: generated.verdict || fallback.verdict,
+      hashtags: generated.hashtags || fallback.hashtags,
+      caption: generated.caption || fallback.caption,
+      carousel: generated.carousel || fallback.carousel,
+      script: generated.script || fallback.script,
+      artPrompt: generated.artPrompt || fallback.artPrompt,
+      provider: 'openrouter',
+      notes: 'Comparativo gerado com IA. Confira cada critério e o veredito antes de publicar.',
+    });
+  } catch (error) {
+    return {
+      ...fallback,
+      notes: `A IA não respondeu (${error instanceof Error ? error.message : 'erro desconhecido'}). Usei o modelo local; preencha os critérios com fatos conferidos.`,
+    };
+  }
+}

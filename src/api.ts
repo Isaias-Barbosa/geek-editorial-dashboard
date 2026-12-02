@@ -1,8 +1,11 @@
 import type {
+  ComparisonResult,
   ContentFormat,
   ContentItem,
   ContentStatus,
+  HealthStatus,
   InstagramStatus,
+  MaintenanceStatus,
   NewsSource,
   ProductionFields,
   RadarItem,
@@ -237,6 +240,22 @@ export async function loadInstagramStatus() {
   return payload.instagram;
 }
 
+export async function loadHealth() {
+  return request<HealthStatus>('/api/health');
+}
+
+export async function loadMaintenance() {
+  const payload = await request<{ maintenance: MaintenanceStatus }>('/api/maintenance');
+  return payload.maintenance;
+}
+
+export async function runMaintenanceCleanup() {
+  const payload = await request<{ result: import('./types').MaintenanceSummary }>('/api/maintenance/cleanup', {
+    method: 'POST',
+  });
+  return payload.result;
+}
+
 export type UploadedMedia = {
   id: string;
   filename: string | null;
@@ -244,6 +263,8 @@ export type UploadedMedia = {
   byteSize: number;
   path: string;
   url: string;
+  storage: 'r2' | 'db' | string;
+  publicUrl?: string | null;
   publishable: boolean;
 };
 
@@ -266,4 +287,13 @@ export async function generateCuriosity(input: { category?: string; topic?: stri
     body: JSON.stringify(input),
   });
   return payload.curiosity;
+}
+
+export async function generateComparison(input: { category?: string; left: string; right: string }) {
+  const payload = await request<{ comparison: ComparisonResult }>('/api/comparison', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload.comparison;
 }

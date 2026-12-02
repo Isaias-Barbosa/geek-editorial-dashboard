@@ -122,3 +122,84 @@ export type CuriosityResult = {
   provider: string;
   notes: string;
 };
+
+export type ComparisonCriterion = {
+  label: string;
+  left: string;
+  right: string;
+  winner: 'left' | 'right' | 'tie';
+};
+
+export type ComparisonResult = {
+  category: string;
+  left: string;
+  right: string;
+  headline: string;
+  summary: string;
+  criteria: ComparisonCriterion[];
+  verdict: string;
+  caption: string;
+  hashtags: string;
+  carousel: string[];
+  script: string;
+  artPrompt: string;
+  provider: string;
+  notes: string;
+};
+
+export type MediaHealth = {
+  maxUploadMb: number;
+  imageMaxUploadMb: number;
+  videoMaxUploadMb: number;
+  publishable: boolean;
+  publicBaseUrlConfigured: boolean;
+  publicOrigin: string | null;
+  storage: 'r2' | 'neon' | string;
+  r2: {
+    configured: boolean;
+    bucket: string | null;
+    publicBaseUrlConfigured: boolean;
+  };
+};
+
+export type MaintenanceConfig = {
+  enabled: boolean;
+  afterHours: number;
+  orphanDays: number;
+  intervalHours: number;
+  r2Configured: boolean;
+};
+
+export type MaintenanceSummary = {
+  ranAt: string;
+  forced: boolean;
+  afterHours: number;
+  orphanDays: number;
+  videosRemoved: number;
+  videosArchived: number;
+  orphansRemoved: number;
+  failures: number;
+};
+
+export type MaintenanceStatus = MaintenanceConfig & {
+  lastRunAt: string | null;
+  lastSummary: MaintenanceSummary | null;
+  media: {
+    totalCount: number;
+    totalBytes: number;
+    r2Count: number;
+    r2Bytes: number;
+    dbCount: number;
+    dbBytes: number;
+    pendingPublishedVideos: number;
+  };
+};
+
+export type HealthStatus = {
+  status: string;
+  databaseConfigured: boolean;
+  instagram: InstagramStatus;
+  media: MediaHealth;
+  maintenance: MaintenanceConfig;
+  autoSyncMinutes: number;
+};

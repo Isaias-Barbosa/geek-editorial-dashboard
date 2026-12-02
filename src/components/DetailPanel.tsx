@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { uploadMedia } from '../api';
-import type { ContentItem, ContentStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
+import type { ContentItem, ContentStatus, HealthStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
   item: ContentItem | null;
   instagram: InstagramStatus | null;
+  health: HealthStatus | null;
   onClose: () => void;
   onMove: (id: string, status: ContentStatus) => Promise<void>;
   onSave: (id: string, fields: ProductionFields) => Promise<void>;
@@ -31,7 +32,7 @@ function toLocalInput(value?: string) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
+export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [description, setDescription] = useState(item?.description ?? '');
   const [headline, setHeadline] = useState(item?.headline ?? '');
@@ -60,6 +61,10 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
   const hasImage = Boolean(imageUrl.trim());
   const hasVideo = Boolean(videoUrl.trim());
   const hasMedia = item.format === 'Reel' ? hasVideo : hasImage;
+  const imageLimitMb = health?.media.imageMaxUploadMb ?? Math.min(8, health?.media.maxUploadMb ?? 20);
+  const videoLimitMb = health?.media.videoMaxUploadMb ?? health?.media.maxUploadMb ?? 20;
+  const videoStorage = health?.media.storage ?? 'neon';
+  const cleanupHours = health?.maintenance.afterHours ?? 24;
 
   function fields(): ProductionFields {
     return {
@@ -130,17 +135,23 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
 
   async function handleUpload(kind: 'image' | 'video', file: File) {
     setBusy(`upload-${kind}`);
-    setMessage('Enviando arquivo para o Neon…');
+    setMessage('Enviando arquivo…');
     try {
       const uploaded = await uploadMedia(file);
       const nextImage = kind === 'image' ? uploaded.path : imageUrl;
-      const nextVideo = kind === 'video' ? uploaded.path : videoUrl;
+      // Vídeos usam a URL direta do R2 quando disponível: ela é estável mesmo
+      // se o domínio do painel mudar, e a Meta baixa o MP4 sem passar pela API.
+      const nextVideo = kind === 'video' ? (uploaded.url || uploaded.path) : videoUrl;
       if (kind === 'image') setImageUrl(nextImage);
       else setVideoUrl(nextVideo);
       await onSave(item!.id, { ...fields(), imageUrl: nextImage, videoUrl: nextVideo });
-      setMessage(uploaded.publishable
-        ? 'Arquivo enviado e salvo. A Meta já consegue baixar esta mídia.'
-        : 'Arquivo salvo no Neon. Falta configurar PUBLIC_MEDIA_BASE_URL com a URL pública deste painel para a Meta conseguir baixar a mídia.');
+      if (uploaded.storage === 'r2') {
+        setMessage('Vídeo enviado ao Cloudflare R2. A Meta já consegue baixar esta mídia pela URL pública.');
+      } else {
+        setMessage(uploaded.publishable
+          ? 'Arquivo enviado e salvo. A Meta já consegue baixar esta mídia.'
+          : 'Arquivo salvo no armazenamento do painel. Falta configurar PUBLIC_MEDIA_BASE_URL com a URL pública deste painel para a Meta conseguir baixar a mídia.');
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.');
     } finally {
@@ -292,7 +303,7 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
                 <li>4 cenas de 5–8 segundos com movimento.</li>
                 <li>Voz sintetizada com uso comercial liberado.</li>
                 <li>Trilha original ou licenciada; nunca áudio de terceiros.</li>
-                <li>Vídeo final hospedado em URL pública HTTPS para publicar pelo painel.</li>
+                <li>Vídeo final hospedado em URL pública HTTPS (Cloudflare R2) para publicar pelo painel.</li>
               </ul>
             </div>
           </div>
@@ -317,7 +328,7 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
               </div>
             ) : null}
 
-            <label className="editor-label" htmlFor="upload-image">Ou envie a imagem para o Neon</label>
+            <label className="editor-label" htmlFor="upload-image">Ou envie a imagem para o armazenamento do painel</label>
             <input
               accept="image/jpeg,image/png,image/webp"
               className="editor-input media-file"
@@ -330,13 +341,15 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
               }}
               type="file"
             />
-            <p className="field-hint">JPG, PNG ou WebP até 8 MB. O arquivo fica em media_files e é servido em /media/…</p>
+            <p className="field-hint">JPG, PNG ou WebP até {imageLimitMb} MB. A imagem fica no Neon e é servida em /media/…</p>
 
             <label className="editor-label" htmlFor="studio-video">URL pública do vídeo (Reels)</label>
             <input className="editor-input" id="studio-video" onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/reel.mp4" value={videoUrl} />
-            <p className="field-hint">Obrigatório apenas para publicar Reels pelo painel.</p>
+            <p className="field-hint">Obrigatório apenas para publicar Reels pelo painel. Aceita URL do R2 ou de outro armazenamento público.</p>
 
-            <label className="editor-label" htmlFor="upload-video">Ou envie o vídeo do Reel para o Neon</label>
+            <label className="editor-label" htmlFor="upload-video">
+              {videoStorage === 'r2' ? 'Ou envie o vídeo do Reel para o Cloudflare R2' : 'Ou envie o vídeo do Reel para o armazenamento do painel'}
+            </label>
             <input
               accept="video/mp4,video/quicktime"
               className="editor-input media-file"
@@ -349,7 +362,12 @@ export function DetailPanel({ item, instagram, onClose, onMove, onSave, onSchedu
               }}
               type="file"
             />
-            <p className="field-hint">MP4 ou MOV. Para arquivos grandes, prefira uma URL pública de armazenamento.</p>
+            <p className="field-hint">
+              MP4 ou MOV até {videoLimitMb} MB.
+              {videoStorage === 'r2'
+                ? ' O vídeo vai para o R2 e a limpeza diária remove cópias publicadas depois de ' + cleanupHours + 'h.'
+                : ' Sem R2 configurado, o vídeo fica no Neon e tem limite de 20 MB.'}
+            </p>
 
             <div className="production-plan">
               <p className="eyebrow">DIREITOS DE IMAGEM</p>

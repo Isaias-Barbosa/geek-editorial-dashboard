@@ -17,17 +17,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "latest",
     "@neondatabase/serverless": "latest",
+    "@vitejs/plugin-react": "latest",
+    "aws4fetch": "^1.0.20",
     "concurrently": "latest",
     "cors": "latest",
     "dotenv": "latest",
     "express": "latest",
-    "vite": "latest",
+    "react": "latest",
+    "react-dom": "latest",
     "rss-parser": "latest",
     "typescript": "latest",
-    "react": "latest",
-    "react-dom": "latest"
+    "vite": "latest"
   },
   "devDependencies": {
     "@types/react": "latest",

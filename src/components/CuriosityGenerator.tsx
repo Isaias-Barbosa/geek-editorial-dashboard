@@ -13,9 +13,10 @@ const categories = [
 
 type CuriosityGeneratorProps = {
   onCreateContent: (curiosity: CuriosityResult) => Promise<void>;
+  embedded?: boolean;
 };
 
-export function CuriosityGenerator({ onCreateContent }: CuriosityGeneratorProps) {
+export function CuriosityGenerator({ onCreateContent, embedded = false }: CuriosityGeneratorProps) {
   const [category, setCategory] = useState('anime');
   const [topic, setTopic] = useState('');
   const [result, setResult] = useState<CuriosityResult | null>(null);
@@ -62,15 +63,17 @@ export function CuriosityGenerator({ onCreateContent }: CuriosityGeneratorProps)
   }
 
   return (
-    <section className="curiosity-panel" aria-label="Gerador de curiosidades">
-      <header className="curiosity-heading">
-        <div>
-          <p className="eyebrow">GERADOR DE CURIOSIDADES</p>
-          <h2>Um fato geek que ninguém esperava</h2>
-          <p>Pautas que não dependem do radar: escolha uma categoria, opcionalmente um tema, e gere um gancho de curiosidade para anime, games, cinema, HQs e cultura pop.</p>
-        </div>
-        <span className="curiosity-badge">Sem RSS</span>
-      </header>
+    <section className={embedded ? 'curiosity-panel embedded' : 'curiosity-panel'} aria-label="Gerador de curiosidades">
+      {embedded ? null : (
+        <header className="curiosity-heading">
+          <div>
+            <p className="eyebrow">GERADOR DE CURIOSIDADES</p>
+            <h2>Um fato geek que ninguém esperava</h2>
+            <p>Pautas que não dependem do radar: escolha uma categoria, opcionalmente um tema, e gere um gancho de curiosidade para anime, games, cinema, HQs e cultura pop.</p>
+          </div>
+          <span className="curiosity-badge">Sem RSS</span>
+        </header>
+      )}
 
       <div className="curiosity-form">
         <label>

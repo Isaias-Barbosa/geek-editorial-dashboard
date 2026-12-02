@@ -4,9 +4,12 @@ import {
   createFromRadar,
   generateStudio,
   loadContent,
+  loadHealth,
   loadInstagramStatus,
+  loadMaintenance,
   loadStats,
   publishContent,
+  runMaintenanceCleanup,
   scheduleContent,
   syncAllSources,
   toContentItem,
@@ -14,13 +17,25 @@ import {
   updateContentStatus,
 } from './api';
 import { CalendarView } from './components/CalendarView';
-import { CuriosityGenerator } from './components/CuriosityGenerator';
 import { DetailPanel } from './components/DetailPanel';
+import { IdeaGenerator } from './components/IdeaGenerator';
 import { PipelineBoard } from './components/PipelineBoard';
 import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
 import { StatsView } from './components/StatsView';
-import type { ContentFormat, ContentItem, ContentStatus, CuriosityResult, InstagramStatus, ProductionFields, Stats, StudioResult } from './types';
+import type {
+  ComparisonResult,
+  ContentFormat,
+  ContentItem,
+  ContentStatus,
+  CuriosityResult,
+  HealthStatus,
+  InstagramStatus,
+  MaintenanceStatus,
+  ProductionFields,
+  Stats,
+  StudioResult,
+} from './types';
 
 export default function App() {
   const [items, setItems] = useState<ContentItem[]>([]);
@@ -30,7 +45,10 @@ export default function App() {
   const [formatFilter, setFormatFilter] = useState<ContentFormat | 'Todos'>('Todos');
   const [stats, setStats] = useState<Stats | null>(null);
   const [instagram, setInstagram] = useState<InstagramStatus | null>(null);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
 
   const refreshStats = useCallback(() => {
     loadStats().then(setStats).catch(() => {});
@@ -38,17 +56,21 @@ export default function App() {
 
   useEffect(() => {
     let isCurrent = true;
-    Promise.all([loadContent(), loadStats(), loadInstagramStatus()])
-      .then(([content, loadedStats, instagramStatus]) => {
+    Promise.all([loadContent(), loadStats(), loadInstagramStatus(), loadHealth()])
+      .then(([content, loadedStats, instagramStatus, healthStatus]) => {
         if (!isCurrent) return;
         setItems(content);
         setStats(loadedStats);
         setInstagram(instagramStatus);
+        setHealth(healthStatus);
         setFeedback(content.length ? '' : 'Seu banco está pronto. Crie a primeira pauta ou atualize o radar de notícias.');
       })
       .catch((error) => {
         if (isCurrent) setFeedback(error instanceof Error ? error.message : 'Não foi possível carregar as pautas.');
       });
+    loadMaintenance().then((status) => {
+      if (isCurrent) setMaintenance(status);
+    }).catch(() => {});
     return () => { isCurrent = false; };
   }, []);
 
@@ -92,6 +114,40 @@ export default function App() {
     setSelectedItem(updatedItem);
     setCurrentView('Visão geral');
     setFeedback('Pauta criada a partir de uma curiosidade. Revise os fatos e aprove.');
+    refreshStats();
+  }
+
+  async function createFromComparison(comparison: ComparisonResult) {
+    const criteriaBrief = comparison.criteria
+      .map((criterion) => `- ${criterion.label}: ${comparison.left} — ${criterion.left} | ${comparison.right} — ${criterion.right}`)
+      .join('\n');
+    const brief = [
+      comparison.summary,
+      '',
+      'Critérios:',
+      criteriaBrief,
+      '',
+      `Veredito: ${comparison.verdict}`,
+    ].join('\n');
+    const draft = await createContent({
+      title: comparison.headline,
+      brief,
+      contentType: 'comparison',
+    });
+    const updatedItem = await updateContentDetails(draft.id, {
+      title: comparison.headline,
+      brief,
+      headline: comparison.headline,
+      caption: comparison.caption,
+      hashtags: comparison.hashtags,
+      script: comparison.script,
+      artPrompt: comparison.artPrompt,
+      generationProvider: comparison.provider,
+    });
+    setItems((currentItems) => [updatedItem, ...currentItems]);
+    setSelectedItem(updatedItem);
+    setCurrentView('Visão geral');
+    setFeedback('Pauta de comparativo criada. Revise os critérios e o veredito antes de aprovar.');
     refreshStats();
   }
 
@@ -146,6 +202,25 @@ export default function App() {
     }
   }
 
+  async function handleCleanup() {
+    setCleaning(true);
+    setFeedback('Verificando vídeos publicados e mídias órfãs…');
+    try {
+      const result = await runMaintenanceCleanup();
+      const status = await loadMaintenance().catch(() => null);
+      if (status) setMaintenance(status);
+      setFeedback(
+        `Limpeza concluída: ${result.videosRemoved} vídeo(s) publicado(s) removido(s), `
+        + `${result.orphansRemoved} mídia(s) órfã(s) e ${result.failures} falha(s).`,
+      );
+      refreshStats();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Não foi possível executar a limpeza.');
+    } finally {
+      setCleaning(false);
+    }
+  }
+
   const visibleItems = formatFilter === 'Todos' ? items : items.filter((item) => item.format === formatFilter);
 
   const nextScheduled = useMemo(() => {
@@ -191,7 +266,14 @@ export default function App() {
         ) : currentView === 'Calendário' ? (
           <CalendarView items={items} onSelect={setSelectedItem} />
         ) : currentView === 'Métricas' ? (
-          <StatsView instagram={instagram} stats={stats} />
+          <StatsView
+            cleaning={cleaning}
+            health={health}
+            instagram={instagram}
+            maintenance={maintenance}
+            onCleanup={handleCleanup}
+            stats={stats}
+          />
         ) : (
           <>
             <section className="summary-grid" aria-label="Resumo editorial">
@@ -199,7 +281,7 @@ export default function App() {
                 <article className="summary-card" key={label}><p>{label}</p><strong>{value}</strong><small>{detail}</small></article>
               ))}
             </section>
-            <CuriosityGenerator onCreateContent={createFromCuriosity} />
+            <IdeaGenerator onCreateComparison={createFromComparison} onCreateCuriosity={createFromCuriosity} />
             <div className="section-heading">
               <div>
                 <p className="eyebrow">{currentView === 'Pautas' ? 'TODAS AS PAUTAS' : 'SEU FLUXO'}</p>
@@ -219,6 +301,7 @@ export default function App() {
         )}
       </section>
       <DetailPanel
+        health={health}
         instagram={instagram}
         item={selectedItem}
         key={selectedItem?.id ?? 'empty'}

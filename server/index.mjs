@@ -10,13 +10,17 @@ import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
 import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
 import {
   absoluteMediaUrl,
+  imageMaxMb,
   loadMedia,
   mediaError,
   mediaMaxMb,
   mediaPublishable,
   normalizeMimeType,
   saveMedia,
+  videoMaxMb,
+  videoStorage,
 } from './media.mjs';
+import { getMaintenanceStatus, maintenanceConfig, maybeRunDailyCleanup, runMediaCleanup } from './maintenance.mjs';
 import { ensureSchema } from './migrate.mjs';
 import {
   createContentItem,
@@ -39,7 +43,8 @@ import {
   updateContentItemStatus,
 } from './repository.mjs';
 import { findSource, sourceCategories, sources } from './sources.mjs';
-import { generateCuriosity, generateStudio } from './studio.mjs';
+import { generateComparison, generateCuriosity, generateStudio } from './studio.mjs';
+import { r2Status } from './storage.mjs';
 
 const app = express();
 const validContentTypes = new Set(['carousel', 'reel', 'news', 'comparison', 'art']);
@@ -117,10 +122,15 @@ app.get('/api/health', (_request, response) => {
     instagram: instagramStatus(),
     media: {
       maxUploadMb: mediaMaxMb,
+      imageMaxUploadMb: imageMaxMb,
+      videoMaxUploadMb: videoMaxMb,
       publishable: mediaPublishable,
-      publicBaseUrlConfigured: mediaPublishable,
+      publicBaseUrlConfigured: Boolean(publicBaseUrl),
       publicOrigin: publicBaseUrl || null,
+      storage: videoStorage,
+      r2: r2Status(),
     },
+    maintenance: maintenanceConfig(),
     autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
   });
 });
@@ -330,6 +340,24 @@ app.post('/api/curiosity', async (request, response) => {
   }
 });
 
+app.post('/api/comparison', async (request, response) => {
+  try {
+    const category = String(request.body?.category ?? 'geek').trim();
+    const left = String(request.body?.left ?? '').trim();
+    const right = String(request.body?.right ?? '').trim();
+    if (!left || !right) {
+      return response.status(400).json({ error: 'Informe os dois lados do comparativo.' });
+    }
+    if (left.toLowerCase() === right.toLowerCase()) {
+      return response.status(400).json({ error: 'Escolha dois lados diferentes para comparar.' });
+    }
+    const comparison = await generateComparison({ category, left, right });
+    response.json({ comparison });
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível gerar o comparativo.' });
+  }
+});
+
 app.post('/api/content/:contentId/publish', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
   try {
@@ -376,7 +404,29 @@ app.get('/api/instagram', (_request, response) => {
   response.json({ instagram: instagramStatus() });
 });
 
-const mediaBody = express.raw({ type: () => true, limit: `${mediaMaxMb}mb` });
+app.get('/api/maintenance', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    response.json({ maintenance: await getMaintenanceStatus() });
+  } catch (error) {
+    console.error('[manutenção] falha ao consultar status:', error);
+    response.status(500).json({ error: 'Não foi possível carregar o status de armazenamento.' });
+  }
+});
+
+app.post('/api/maintenance/cleanup', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const force = request.query.force === '1' || request.query.force === 'true';
+    const result = await runMediaCleanup({ force });
+    response.json({ result });
+  } catch (error) {
+    console.error('[manutenção] falha na limpeza manual:', error);
+    response.status(500).json({ error: 'Não foi possível limpar a mídia agora.' });
+  }
+});
+
+const mediaBody = express.raw({ type: () => true, limit: `${Math.max(imageMaxMb, videoMaxMb)}mb` });
 
 app.post('/api/media', mediaBody, async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
@@ -396,13 +446,14 @@ app.post('/api/media', mediaBody, async (request, response) => {
     response.status(201).json({
       media: {
         ...media,
-        url: absoluteMediaUrl(media.path),
-        publishable: mediaPublishable,
+        url: media.publicUrl || absoluteMediaUrl(media.path),
+        publishable: Boolean(media.publicUrl) || Boolean(publicBaseUrl),
       },
     });
   } catch (error) {
     console.error('[mídia] falha ao salvar:', error);
-    response.status(500).json({ error: 'Não foi possível salvar o arquivo no banco.' });
+    const message = error instanceof Error ? error.message : 'Não foi possível salvar o arquivo.';
+    response.status(500).json({ error: message });
   }
 });
 
@@ -414,6 +465,14 @@ app.get('/media/:file', async (request, response) => {
   try {
     const media = await loadMedia(match[1]);
     if (!media) return response.status(404).end();
+
+    // Vídeos ficam no R2; redireciona para a URL pública (a Meta segue o 302).
+    if (media.storage === 'r2' && media.publicUrl) {
+      response.set('Cache-Control', 'public, max-age=3600');
+      return response.redirect(302, media.publicUrl);
+    }
+
+    if (!media.buffer) return response.status(404).end();
     const etag = `"${media.id}"`;
     if (request.headers['if-none-match'] === etag) return response.status(304).end();
     response.set({
@@ -507,6 +566,16 @@ async function startAutomation() {
 
   setInterval(processDuePublications, 60_000).unref();
   processDuePublications().catch(() => {});
+
+  // Limpeza diária: remove vídeos de pautas publicadas e mídias órfãs.
+  // O estado fica em app_settings, então reinícios não disparam duas limpezas.
+  if (maintenanceConfig().enabled) {
+    setInterval(() => {
+      maybeRunDailyCleanup().catch((error) => console.error('[limpeza] falha na verificação diária:', error));
+    }, 60 * 60_000).unref();
+    maybeRunDailyCleanup().catch((error) => console.error('[limpeza] falha na execução inicial:', error));
+    console.log('[limpeza] verificação automática de mídia ativa');
+  }
 
   if (process.env.SYNC_ON_START === 'true') {
     syncAll().then((result) => {

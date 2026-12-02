@@ -22,4 +22,24 @@ services:
       - key: SYNC_ON_START
         value: "true"
       - key: MEDIA_MAX_MB
-        value: "20"
+        value: "100"
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: R2_REGION
+        value: auto
+      - key: MEDIA_CLEANUP_ENABLED
+        value: "true"
+      - key: MEDIA_CLEANUP_AFTER_HOURS
+        value: "24"
+      - key: MEDIA_ORPHAN_DAYS
+        value: "7"
+      - key: MEDIA_CLEANUP_INTERVAL_HOURS
+        value: "24"

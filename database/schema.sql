@@ -61,13 +61,23 @@ CREATE TABLE IF NOT EXISTS content_items (
 );
 
 -- Bytes das mídias enviadas pelo painel. O servidor expõe em GET /media/:id.
+-- Imagens pequenas podem ficar no Neon; vídeos usam o Cloudflare R2 (storage = 'r2').
 CREATE TABLE IF NOT EXISTS media_files (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   filename TEXT,
   mime_type TEXT NOT NULL,
   byte_size INTEGER NOT NULL,
-  data BYTEA NOT NULL,
+  data BYTEA,
+  storage TEXT NOT NULL DEFAULT 'db',
+  object_key TEXT,
+  public_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS content_sources (

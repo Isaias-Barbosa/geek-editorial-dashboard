@@ -19,8 +19,8 @@ O Render Free não pede cartão e dá 750 horas de instância por workspace por 
 
 1. Envie o repositório para o GitHub (o `.env` fica de fora).
 2. Em [dashboard.render.com](https://dashboard.render.com): **New → Blueprint**, conecte o repositório e aplique o `render.yaml`.
-3. Preencha os segredos `DATABASE_URL` e `INSTAGRAM_ACCESS_TOKEN` quando o Render pedir. O restante já vem do blueprint.
-4. Faça o deploy e abra `https://<serviço>.onrender.com/api/health`. Confirme `instagram.configured: true` e `media.publishable: true`.
+3. Preencha os segredos `DATABASE_URL` e `INSTAGRAM_ACCESS_TOKEN` quando o Render pedir. O restante já vem do blueprint. As variáveis do Cloudflare R2 são opcionais: sem elas, vídeos ficam no Neon com limite de 20 MB.
+4. Faça o deploy e abra `https://<serviço>.onrender.com/api/health`. Confirme `instagram.configured: true`, `media.publishable: true` e, se configurou o R2, `media.r2.configured: true`.
 
 `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Render define `RENDER_EXTERNAL_URL` e o servidor usa essa origem HTTPS automaticamente.
 
@@ -48,7 +48,7 @@ O Railway Free dá só US$ 1/mês de crédito e dorme após 5–10 minutos, ent�
 3. Configure as mesmas variáveis acima. `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Railway define `RAILWAY_PUBLIC_DOMAIN`.
 4. Em **Settings → Networking**, gere o domínio público (`*.up.railway.app`).
 
-Não é necessário volume: as mídias ficam no Neon. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
+Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem ir para o Cloudflare R2. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
 
 ## O que já funciona
 
@@ -58,10 +58,12 @@ Não é necessário volume: as mídias ficam no Neon. Se o frontend ficar em out
 - **Filtro de afinidade** que esconde por padrão assuntos fora do nicho (carros, imóveis, finanças, política, esportes), com opção de revelar todos.
 - **Criação de pauta com origem vinculada**: a manchete vira pauta sem perder a fonte.
 - **Estúdio de conteúdo** que gera manchete, legenda, hashtags, roteiro de Reel de 30s e prompt de capa.
+- **Gerador de pautas sem RSS** com abas de curiosidades e comparativos. O comparativo produz critérios, veredito, slides de carrossel, legenda e roteiro de Reel, com seeds locais e IA opcional.
 - **Calendário editorial** por mês com pautas agendadas e publicadas.
 - **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
-- **Métricas internas** de produção por status, formato e categoria.
-- **Modo IA opcional** via OpenRouter. Sem chave, o estúdio usa modelos locais de rascunho.
+- **Armazenamento de vídeos no Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
+- **Métricas internas** de produção por status, formato e categoria, além do status de armazenamento e limpeza.
+- **Modo IA opcional** via OpenRouter. Sem chave, o estúdio e os geradores usam modelos locais de rascunho.
 
 ## Fontes RSS incluídas
 
@@ -92,8 +94,10 @@ INSTAGRAM_USER_ID=...
 INSTAGRAM_ACCESS_TOKEN=...
 INSTAGRAM_GRAPH_VERSION=v23.0
 PUBLIC_MEDIA_BASE_URL=https://seu-dominio-publico.com
-MEDIA_MAX_MB=20
+MEDIA_MAX_MB=100
 ```
+
+O R2 é opcional, mas recomendado para Reels. As variáveis estão na seção de armazenamento acima.
 
 Requisitos da Meta:
 
@@ -102,24 +106,56 @@ Requisitos da Meta:
 - imagem em URL pública HTTPS, sem login, ou vídeo MP4 público para Reels;
 - `PUBLIC_MEDIA_BASE_URL` **não é a URL do Neon**: é a origem pública HTTPS deste servidor.
 
-### Mídia no Neon
+### Armazenamento de mídia: Neon + Cloudflare R2
 
-O Neon é um Postgres gerenciado. Ele guarda os bytes na tabela `media_files`, mas não expõe arquivos por HTTP. Quem serve a mídia é este projeto, pela rota pública `GET /media/:id` — pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
+O Neon continua sendo o banco editorial (pautas, fontes, radar, agenda). Para mídia, a divisão é:
 
-Fluxo:
+| Arquivo | Onde fica | Limite padrão |
+| --- | --- | --- |
+| Imagem de capa (JPG, PNG, WebP) | Neon (`media_files.data`) | 8 MB |
+| Vídeo de Reel (MP4, MOV) | Cloudflare R2 | 100 MB com R2; 20 MB sem R2 |
 
-1. Na aba **Arte**, envie a imagem (JPG, PNG ou WebP até 8 MB) ou o vídeo do Reel (MP4/MOV).
-2. O painel salva os bytes em `media_files` e grava no item o caminho relativo `/media/<id>.<ext>`.
-3. A Meta exige URL absoluta. Defina `PUBLIC_MEDIA_BASE_URL` com a origem pública deste painel e reinicie o servidor.
+Os bytes de imagem são servidos por este projeto em `GET /media/:id`. Vídeos no R2 usam a URL pública direta do bucket e `/media/:id` responde com `302` para ela. A rota é pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
 
-Enquanto o painel rodar apenas em `localhost`, a Meta não alcança a mídia. Duas saídas:
+#### Configurar o Cloudflare R2
 
-- **Túnel HTTPS para testar:** instale o cloudflared (`winget install --id Cloudflare.cloudflared`), rode `cloudflared tunnel --url http://localhost:3001` e use a URL `https://...trycloudflare.com` em `PUBLIC_MEDIA_BASE_URL`.
-- **Deploy de verdade:** publique o servidor no Render (grátis), Northflank (grátis com cartão), Railway ou uma VPS e use a origem HTTPS dele. Se o frontend ficar em outro host, `/media` precisa apontar para o servidor da API.
+1. No painel da Cloudflare, abra **R2 → Create bucket** e dê um nome (ex.: `nexo-geek-media`).
+2. Em **Settings → Public access**, habilite o domínio `r2.dev` ou conecte um domínio próprio.
+3. Em **Manage R2 API Tokens**, crie um token com permissão **Object Read & Write** para esse bucket.
+4. Preencha no `.env` (ou no Render):
 
-A rota guarda os arquivos no Postgres, o que é ótimo para capas. Para Reels grandes, prefira Cloudflare R2, Amazon S3 ou Supabase Storage e cole a URL pública. A rota `/media/:id` é pública por design: quem tiver o UUID consegue acessar o arquivo.
+```env
+R2_ACCOUNT_ID=...
+R2_ACCESS_KEY_ID=...
+R2_SECRET_ACCESS_KEY=...
+R2_BUCKET=nexo-geek-media
+R2_PUBLIC_BASE_URL=https://pub-xxxxxxxx.r2.dev
+# Opcionais
+R2_ENDPOINT=
+R2_REGION=auto
+```
 
-Sem essas variáveis o painel continua funcionando em **modo manual**: gera legenda e arte, mas a publicação é feita por você no Instagram.
+O plano gratuito do R2 inclui 10 GB de armazenamento e não cobra egress, então a Meta pode baixar o Reel sem custo por download. `MEDIA_MAX_MB=100` já vem no `render.yaml`; imagens continuam limitadas a 8 MB.
+
+Fluxo de publicação de um Reel:
+
+1. Gere o vídeo no VUZA (Colab) e baixe o MP4.
+2. Na aba **Arte** da pauta, envie o vídeo. O painel guarda o arquivo no R2 e grava no item a URL pública.
+3. Revise legenda, capa e roteiro; aprove e agende ou publique manualmente.
+4. A Meta baixa o MP4 durante a publicação e guarda a cópia dela. Depois disso, a limpeza diária pode remover o arquivo do R2.
+
+Enquanto o painel rodar apenas em `localhost`, imagens no Neon não são alcançáveis pela Meta. Para testar, use um túnel HTTPS (`cloudflared tunnel --url http://localhost:3001`) em `PUBLIC_MEDIA_BASE_URL` ou faça o deploy. Vídeos no R2 já têm URL pública independente do painel.
+
+#### Limpeza automática
+
+Uma verificação roda a cada hora enquanto o servidor estiver acordado e executa no máximo uma limpeza a cada `MEDIA_CLEANUP_INTERVAL_HOURS` (padrão: 24h). O estado fica em `app_settings`, então reinícios não disparam limpezas duplicadas.
+
+- **Vídeos publicados:** remove o arquivo do R2/Neon quando a pauta está `published` há mais de `MEDIA_CLEANUP_AFTER_HOURS` (padrão: 24h) e nenhuma outra pauta usa a mesma mídia. A cópia oficial já está no Instagram.
+- **Mídias órfãs:** remove arquivos sem pauta ou asset apontando para eles depois de `MEDIA_ORPHAN_DAYS` dias (padrão: 7).
+- **Manual:** na aba **Métricas**, use **Verificar e limpar agora**; a API também expõe `GET /api/maintenance` e `POST /api/maintenance/cleanup`.
+- **Desligar:** `MEDIA_CLEANUP_ENABLED=false`.
+
+Sem as variáveis do Instagram, o painel continua funcionando em **modo manual**: gera legenda e arte, mas a publicação é feita por você no Instagram.
 
 A fila de publicação só envia pautas com status **Agendado**, com **publicar automaticamente** marcado e horário já vencido. Erros ficam registrados em `publish_error` e o item vai para **Falhou**, sem tentativa infinita.
 
@@ -133,6 +169,20 @@ OPENROUTER_EDITORIAL_MODEL=openai/gpt-4o-mini
 ```
 
 O prompt proíbe inventar fatos e pede resposta em JSON. Se a IA falhar, o painel cai automaticamente no modelo local e avisa no estúdio.
+
+## Gerador de comparativos
+
+Na home, a aba **Comparativos** pede categoria, lado A e lado B. O resultado inclui:
+
+- manchete e resumo;
+- 4 a 6 critérios com avaliação dos dois lados e vencedor por critério;
+- veredito por perfil de público;
+- legenda, hashtags, slides de carrossel e roteiro de Reel de 30s;
+- prompt de capa em split screen.
+
+Sem `OPENROUTER_API_KEY`, o gerador usa seeds locais para pares populares (PlayStation 5 x Xbox Series X, Naruto x One Piece, Marvel x DC) e um modelo estrutural para qualquer outro par. Com a chave, o OpenRouter preenche os critérios com texto editorial; se a IA falhar, o painel cai no modelo local e avisa. A API é `POST /api/comparison` com `{ "category": "anime", "left": "...", "right": "..." }`.
+
+Nada é publicado automaticamente a partir do gerador: ele cria uma pauta em **Rascunho** para revisão humana.
 
 ## Segurança editorial
 
@@ -152,8 +202,10 @@ server/feeds.mjs        leitura e limpeza dos RSS
 server/relevance.mjs    pontuação de afinidade das manchetes
 server/repository.mjs   acesso ao Neon
 server/migrate.mjs      migrações incrementais
-server/studio.mjs       geração de copy, roteiro e prompt
-server/media.mjs        upload e leitura das mídias no Neon
+server/studio.mjs       geração de copy, roteiro, curiosidades e comparativos
+server/media.mjs        upload e leitura de imagens no Neon e vídeos no R2
+server/storage.mjs      cliente S3 do Cloudflare R2
+server/maintenance.mjs  limpeza diária de vídeos publicados e órfãos
 server/instagram.mjs    Graph API e publicação
 src/components          radar, calendário, estúdio e métricas
 database/schema.sql     instalação limpa do banco

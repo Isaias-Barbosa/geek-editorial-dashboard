@@ -39,18 +39,35 @@ async function applyMigrations() {
   await sql`ALTER TABLE content_items DROP CONSTRAINT IF EXISTS content_items_status_check`;
   await sql`ALTER TABLE content_items ADD CONSTRAINT content_items_status_check CHECK (status IN ('draft', 'review', 'approved', 'scheduled', 'published', 'failed'))`;
 
-  // media_files: bytes enviados pelo painel e servidos em /media/:id.
+  // media_files: metadados de imagem/vídeo. Imagens pequenas podem ficar no
+  // próprio Neon; vídeos vão para o Cloudflare R2 e só a referência fica aqui.
   await sql`
     CREATE TABLE IF NOT EXISTS media_files (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       filename TEXT,
       mime_type TEXT NOT NULL,
       byte_size INTEGER NOT NULL,
-      data BYTEA NOT NULL,
+      data BYTEA,
+      storage TEXT NOT NULL DEFAULT 'db',
+      object_key TEXT,
+      public_url TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`ALTER TABLE media_files ALTER COLUMN data DROP NOT NULL`;
+  await sql`ALTER TABLE media_files ADD COLUMN IF NOT EXISTS storage TEXT NOT NULL DEFAULT 'db'`;
+  await sql`ALTER TABLE media_files ADD COLUMN IF NOT EXISTS object_key TEXT`;
+  await sql`ALTER TABLE media_files ADD COLUMN IF NOT EXISTS public_url TEXT`;
   await sql`CREATE INDEX IF NOT EXISTS media_files_created_at_idx ON media_files (created_at DESC)`;
+
+  // Preferências internas do painel (ex.: data da última limpeza de mídia).
+  await sql`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
 
   await sql`CREATE INDEX IF NOT EXISTS source_items_published_at_idx ON source_items (published_at DESC)`;
   await sql`CREATE INDEX IF NOT EXISTS source_items_relevance_idx ON source_items (relevance_score DESC, published_at DESC)`;
