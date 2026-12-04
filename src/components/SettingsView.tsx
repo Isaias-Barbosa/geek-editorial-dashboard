@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'react';
+import type { HealthStatus, InstagramStatus, Settings } from '../types';
+
+type SettingsViewProps = {
+  settings: Settings | null;
+  instagram: InstagramStatus | null;
+  health: HealthStatus | null;
+  onSave: (input: { instagramUserId: string; instagramAccessToken?: string; instagramGraphVersion: string }) => Promise<Settings>;
+  onRefresh: () => Promise<void>;
+};
+
+const systemSteps = [
+  {
+    step: '01',
+    title: 'Radar de fontes',
+    text: 'Feeds RSS e fontes oficiais trazem manchetes de anime, games, cinema, quadrinhos e tecnologia. Você escolhe o que vira pauta.',
+  },
+  {
+    step: '02',
+    title: 'Criação manual ou com IA',
+    text: 'Monte posts em lote na página de publicações manuais ou peça um rascunho completo para a IA na página de criação.',
+  },
+  {
+    step: '03',
+    title: 'Revisão humana',
+    text: 'Cada pauta passa por rascunho, revisão e aprovação. A publicação automática só acontece se você marcar essa opção.',
+  },
+  {
+    step: '04',
+    title: 'Agenda e publicação',
+    text: 'O painel publica imagem única, carrossel com até 10 imagens ou Reel pela Graph API do Instagram, no horário escolhido.',
+  },
+];
+
+const checklist = [
+  'Conta do Instagram profissional (comercial ou de criador).',
+  'Página do Facebook vinculada à conta do Instagram.',
+  'App criado no Meta for Developers com o produto Instagram Graph API.',
+  'Token de acesso de longa duração com permissões de conteúdo e publicação.',
+  'ID da conta do Instagram no formato numérico.',
+  'Servidor público em HTTPS para a Meta baixar imagens e vídeos.',
+];
+
+function sourceLabel(source?: string) {
+  if (source === 'database') return 'salvo no painel';
+  if (source === 'environment') return 'variável de ambiente';
+  return 'não configurado';
+}
+
+export function SettingsView({ settings, instagram, health, onSave, onRefresh }: SettingsViewProps) {
+  const [userId, setUserId] = useState(settings?.instagramUserId ?? '');
+  const [accessToken, setAccessToken] = useState('');
+  const [graphVersion, setGraphVersion] = useState(settings?.instagramGraphVersion ?? 'v23.0');
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [message, setMessage] = useState('Configure a conta que vai publicar. O token nunca volta em claro para o navegador.');
+
+  useEffect(() => {
+    if (!settings) return;
+    setUserId(settings.instagramUserId);
+    setGraphVersion(settings.instagramGraphVersion);
+  }, [settings]);
+
+  async function handleSave() {
+    setSaving(true);
+    setMessage('Salvando configurações…');
+    try {
+      await onSave({
+        instagramUserId: userId.trim(),
+        instagramGraphVersion: graphVersion.trim() || 'v23.0',
+        ...(accessToken.trim() ? { instagramAccessToken: accessToken.trim() } : {}),
+      });
+      setAccessToken('');
+      setMessage('Configurações salvas. O status da conexão foi atualizado.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível salvar as configurações.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await onRefresh();
+      setMessage('Status atualizado.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível atualizar o status.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const configured = settings?.instagramConfigured ?? instagram?.configured ?? false;
+  const mediaOrigin = settings?.publicOrigin ?? health?.media.publicOrigin ?? null;
+
+  return (
+    <section className="settings-view">
+      <header className="settings-heading">
+        <div>
+          <p className="eyebrow">CONFIGURAÇÕES &amp; VENDA</p>
+          <h2>Conecte o Instagram e entenda o sistema</h2>
+          <p>
+            Esta página reúne o que o comprador precisa para colocar o painel no ar. As credenciais ficam no
+            servidor, nunca no navegador.
+          </p>
+        </div>
+        <div className={`settings-status ${configured ? 'connected' : ''}`}>
+          <span>{configured ? '✓' : '!'}</span>
+          <div>
+            <strong>{configured ? 'Instagram pronto' : 'Instagram pendente'}</strong>
+            <small>{configured ? `Graph API ${settings?.instagramGraphVersion ?? instagram?.graphVersion ?? 'v23.0'}` : 'Preencha o ID e o token abaixo'}</small>
+          </div>
+        </div>
+      </header>
+
+      <div className="settings-layout">
+        <div className="settings-form-card">
+          <div className="manual-card-heading">
+            <div>
+              <p className="eyebrow">CONTA DE PUBLICAÇÃO</p>
+              <h3>Dados do Instagram</h3>
+            </div>
+            <button className="text-button" disabled={refreshing} onClick={handleRefresh} type="button">
+              {refreshing ? 'Atualizando…' : 'Atualizar status'}
+            </button>
+          </div>
+
+          <label className="field">
+            <span>ID da conta do Instagram</span>
+            <input onChange={(event) => setUserId(event.target.value)} placeholder="Ex.: 17841400000000000" value={userId} />
+            <small>Somente números. Fonte atual: {sourceLabel(settings?.instagramUserIdSource)}.</small>
+          </label>
+
+          <label className="field">
+            <span>Token de acesso</span>
+            <input
+              autoComplete="off"
+              onChange={(event) => setAccessToken(event.target.value)}
+              placeholder={settings?.instagramAccessTokenMasked || 'Cole o token de longa duração'}
+              type="password"
+              value={accessToken}
+            />
+            <small>
+              {settings?.instagramAccessTokenMasked
+                ? `Token já salvo (${sourceLabel(settings.instagramTokenSource)}). Deixe em branco para manter o atual.`
+                : 'O token fica salvo apenas no banco do painel e é usado somente pelo servidor. Ele nunca volta em claro para o navegador.'}
+            </small>
+          </label>
+
+          <label className="field">
+            <span>Versão da Graph API</span>
+            <input onChange={(event) => setGraphVersion(event.target.value)} placeholder="v23.0" value={graphVersion} />
+            <small>Use a versão indicada no painel do Meta for Developers. Exemplo: v23.0.</small>
+          </label>
+
+          <div className="settings-source-grid">
+            <div>
+              <span>ID</span>
+              <strong>{sourceLabel(settings?.instagramUserIdSource)}</strong>
+            </div>
+            <div>
+              <span>Token</span>
+              <strong>{sourceLabel(settings?.instagramTokenSource)}</strong>
+            </div>
+            <div>
+              <span>Mídia pública</span>
+              <strong>{mediaOrigin ? 'pronta' : 'pendente'}</strong>
+            </div>
+          </div>
+
+          {mediaOrigin ? <p className="field-hint">Origem pública: <code>{mediaOrigin}</code></p> : null}
+          {!mediaOrigin ? (
+            <p className="settings-warning">
+              Configure a URL pública do servidor para a Meta conseguir baixar imagens e vídeos. No Render, ela é
+              detectada automaticamente.
+            </p>
+          ) : null}
+
+          <p className="settings-message" role="status">{message}</p>
+
+          <button className="primary-button full-width" disabled={saving} onClick={handleSave} type="button">
+            {saving ? 'Salvando…' : 'Salvar configurações'}
+          </button>
+
+          <p className="settings-security">
+            <strong>Segurança:</strong> o GET de configurações devolve apenas o token mascarado. As chamadas de
+            publicação usam o token no servidor e nunca o expõem ao navegador.
+          </p>
+        </div>
+
+        <aside className="settings-side">
+          <div className="settings-side-card">
+            <p className="eyebrow">STATUS TÉCNICO</p>
+            <ul className="settings-status-list">
+              <li><span>Banco de dados</span><strong className={health?.databaseConfigured ? 'connected' : 'disconnected'}>{health?.databaseConfigured ? 'conectado' : 'pendente'}</strong></li>
+              <li><span>Instagram</span><strong className={configured ? 'connected' : 'disconnected'}>{configured ? 'conectado' : 'pendente'}</strong></li>
+              <li><span>Armazenamento de vídeo</span><strong>{health?.media.storage === 'r2' ? 'Cloudflare R2' : 'Neon'}</strong></li>
+              <li><span>Limite de imagem</span><strong>{health?.media.imageMaxUploadMb ?? 8} MB</strong></li>
+              <li><span>Limite de vídeo</span><strong>{health?.media.videoMaxUploadMb ?? 20} MB</strong></li>
+              <li><span>Limpeza automática</span><strong className={health?.maintenance.enabled ? 'connected' : ''}>{health?.maintenance.enabled ? `${health.maintenance.afterHours}h após publicar` : 'desligada'}</strong></li>
+            </ul>
+          </div>
+
+          <div className="settings-side-card">
+            <p className="eyebrow">O QUE ESTÁ INCLUÍDO</p>
+            <ul className="settings-included">
+              <li><span>✓</span>Radar de notícias e fontes oficiais</li>
+              <li><span>✓</span>Publicações manuais em lote</li>
+              <li><span>✓</span>Criação de conteúdo com IA</li>
+              <li><span>✓</span>Carrossel com até 10 imagens</li>
+              <li><span>✓</span>Agenda e publicação automática opcional</li>
+              <li><span>✓</span>Estúdio de copy, roteiro e arte</li>
+              <li><span>✓</span>Calendário, métricas e manutenção</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <section className="settings-how">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">COMO FUNCIONA</p>
+            <h2>O caminho de uma publicação</h2>
+          </div>
+          <span className="settings-how-note">Da fonte ao Instagram, com revisão humana no meio.</span>
+        </div>
+        <div className="settings-steps">
+          {systemSteps.map((step) => (
+            <article key={step.step}>
+              <span>{step.step}</span>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="settings-guide">
+        <div>
+          <p className="eyebrow">PARA COLOCAR NO AR</p>
+          <h2>Checklist de conexão</h2>
+          <p className="settings-guide-copy">
+            O comprador precisa de uma conta profissional, um app da Meta e um token de longa duração. O restante
+            é configurado no servidor e no painel.
+          </p>
+        </div>
+        <ol>
+          {checklist.map((item) => <li key={item}>{item}</li>)}
+        </ol>
+      </section>
+
+      <section className="settings-support">
+        <div>
+          <p className="eyebrow">SUPORTE</p>
+          <h3>Precisa de ajuda para conectar?</h3>
+          <p>Revise primeiro o checklist acima. Se o token expirar, gere outro no Meta for Developers e salve novamente aqui.</p>
+        </div>
+        <a className="primary-button" href="https://developers.facebook.com/docs/instagram-platform" rel="noreferrer" target="_blank">
+          Abrir documentação da Meta
+        </a>
+      </section>
+    </section>
+  );
+}

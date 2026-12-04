@@ -9,6 +9,7 @@ import type {
   NewsSource,
   ProductionFields,
   RadarItem,
+  Settings,
   Stats,
   StudioResult,
 } from './types';
@@ -25,6 +26,7 @@ type ApiContentItem = {
   script: string | null;
   artPrompt: string | null;
   imageUrl: string | null;
+  imageUrls: string[] | null;
   videoUrl: string | null;
   autoPublish: boolean;
   scheduledAt: string | null;
@@ -101,6 +103,11 @@ export function toContentItem(item: ApiContentItem): ContentItem {
     script: item.script ?? undefined,
     artPrompt: item.artPrompt ?? undefined,
     imageUrl: item.imageUrl ?? undefined,
+    imageUrls: Array.isArray(item.imageUrls)
+      ? item.imageUrls.filter(Boolean)
+      : item.imageUrl
+        ? [item.imageUrl]
+        : [],
     videoUrl: item.videoUrl ?? undefined,
     autoPublish: Boolean(item.autoPublish),
     publishError: item.publishError ?? undefined,
@@ -160,12 +167,22 @@ export async function syncSource(sourceId: string) {
   );
 }
 
-type CreateContentInput = {
+export type CreateContentInput = {
   title?: string;
   brief?: string;
   contentType?: ApiContentItem['contentType'];
   sourceUrl?: string;
   sourceItemId?: string;
+  headline?: string;
+  caption?: string;
+  hashtags?: string;
+  script?: string;
+  artPrompt?: string;
+  imageUrls?: string[];
+  videoUrl?: string;
+  generationProvider?: string;
+  scheduledAt?: string;
+  autoPublish?: boolean;
 };
 
 export async function createContent(input: CreateContentInput = {}) {
@@ -178,6 +195,16 @@ export async function createContent(input: CreateContentInput = {}) {
       brief: input.brief ?? 'Adicione seu ângulo editorial, fontes e briefing visual antes de enviar para revisão.',
       sourceUrl: input.sourceUrl,
       sourceItemId: input.sourceItemId,
+      headline: input.headline,
+      caption: input.caption,
+      hashtags: input.hashtags,
+      script: input.script,
+      artPrompt: input.artPrompt,
+      imageUrls: input.imageUrls,
+      videoUrl: input.videoUrl,
+      generationProvider: input.generationProvider,
+      scheduledAt: input.scheduledAt,
+      autoPublish: input.autoPublish,
     }),
   });
   return toContentItem(payload.item);
@@ -238,6 +265,37 @@ export async function loadStats() {
 export async function loadInstagramStatus() {
   const payload = await request<{ instagram: InstagramStatus }>('/api/instagram');
   return payload.instagram;
+}
+
+export async function loadSettings() {
+  const payload = await request<{ settings: Settings }>('/api/settings');
+  return payload.settings;
+}
+
+export async function saveSettings(input: {
+  instagramUserId: string;
+  instagramAccessToken?: string;
+  instagramGraphVersion: string;
+}) {
+  const payload = await request<{ settings: Settings }>('/api/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload.settings;
+}
+
+export async function generateAiContent(input: {
+  topic: string;
+  angle?: string;
+  contentType?: ApiContentItem['contentType'];
+}) {
+  const payload = await request<{ generated: StudioResult; contentType: ApiContentItem['contentType'] }>('/api/ai/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload;
 }
 
 export async function loadHealth() {

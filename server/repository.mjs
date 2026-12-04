@@ -21,6 +21,7 @@ const contentProjection = sql`
   content_items.script,
   content_items.art_prompt AS "artPrompt",
   content_items.image_url AS "imageUrl",
+  content_items.image_urls AS "imageUrls",
   content_items.video_url AS "videoUrl",
   content_items.auto_publish AS "autoPublish",
   content_items.scheduled_at AS "scheduledAt",
@@ -256,11 +257,20 @@ export async function getSourceContext(contentId) {
   `;
 }
 
-export async function createContentItem({ title, contentType, brief, sourceItemId = null }) {
+function normalizeImageUrls(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value
+    .map((item) => String(item ?? '').trim())
+    .filter((item) => /^(https?:\/\/|\/media\/)/i.test(item)))]
+    .slice(0, 10);
+}
+
+export async function createContentItem({ title, contentType, brief, sourceItemId = null, imageUrls = [] }) {
   const database = requireDatabase();
+  const images = normalizeImageUrls(imageUrls);
   const [created] = await database`
-    INSERT INTO content_items (title, content_type, brief)
-    VALUES (${title}, ${contentType}, ${brief})
+    INSERT INTO content_items (title, content_type, brief, image_url, image_urls)
+    VALUES (${title}, ${contentType}, ${brief}, ${images[0] ?? null}, ${JSON.stringify(images)}::jsonb)
     RETURNING id
   `;
   if (sourceItemId) {
@@ -298,9 +308,11 @@ export async function updateContentItemDetails(id, fields) {
     script = null,
     artPrompt = null,
     imageUrl = null,
+    imageUrls = null,
     videoUrl = null,
     generationProvider = null,
   } = fields;
+  const images = Array.isArray(imageUrls) ? normalizeImageUrls(imageUrls) : null;
 
   await database`
     UPDATE content_items
@@ -312,6 +324,7 @@ export async function updateContentItemDetails(id, fields) {
         script = COALESCE(${script}, script),
         art_prompt = COALESCE(${artPrompt}, art_prompt),
         image_url = COALESCE(${imageUrl}, image_url),
+        image_urls = COALESCE(${images ? JSON.stringify(images) : null}::jsonb, image_urls),
         video_url = COALESCE(${videoUrl}, video_url),
         generation_provider = COALESCE(${generationProvider}, generation_provider),
         updated_at = NOW()

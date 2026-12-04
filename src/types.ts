@@ -26,6 +26,7 @@ export type ContentItem = {
   script?: string;
   artPrompt?: string;
   imageUrl?: string;
+  imageUrls?: string[];
   videoUrl?: string;
   autoPublish: boolean;
   publishError?: string;
@@ -98,6 +99,19 @@ export type InstagramStatus = {
   hasUser: boolean;
   hasToken: boolean;
   publicBaseUrlConfigured: boolean;
+  userIdSource?: 'database' | 'environment' | 'none';
+  tokenSource?: 'database' | 'environment' | 'none';
+};
+
+export type Settings = {
+  instagramUserId: string;
+  instagramAccessTokenMasked: string;
+  instagramGraphVersion: string;
+  instagramConfigured: boolean;
+  instagramUserIdSource: 'database' | 'environment' | 'none';
+  instagramTokenSource: 'database' | 'environment' | 'none';
+  publicBaseUrlConfigured: boolean;
+  publicOrigin: string | null;
 };
 
 export type ProductionFields = {
@@ -109,6 +123,7 @@ export type ProductionFields = {
   script?: string;
   artPrompt?: string;
   imageUrl?: string;
+  imageUrls?: string[];
   videoUrl?: string;
   generationProvider?: string;
 };

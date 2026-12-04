@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS content_items (
   script TEXT,
   art_prompt TEXT,
   image_url TEXT,
+  image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
   video_url TEXT,
   auto_publish BOOLEAN NOT NULL DEFAULT FALSE,
   scheduled_at TIMESTAMPTZ,

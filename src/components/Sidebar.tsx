@@ -5,10 +5,13 @@ type SidebarProps = {
 
 const navigation = [
   ['Visão geral', '◈'],
+  ['Publicações manuais', '▤'],
+  ['Criação com IA', '✧'],
   ['Pautas', '✦'],
   ['Calendário', '◷'],
   ['Fontes', '⌁'],
   ['Métricas', '↗'],
+  ['Configurações', '⚙'],
 ];
 
 export function Sidebar({ currentView, onChangeView }: SidebarProps) {
@@ -32,7 +35,10 @@ export function Sidebar({ currentView, onChangeView }: SidebarProps) {
         <strong>Fluxo com revisão</strong>
         <p>RSS descobre, você aprova, o painel agenda. Publicação automática é opcional.</p>
       </div>
-      <button className="profile" type="button"><span>IG</span><span>Seu perfil<br /><small>Conecte na aba Métricas</small></span></button>
+      <button className="profile" onClick={() => onChangeView('Configurações')} type="button">
+        <span>IG</span>
+        <span>Seu perfil<br /><small>Conectar em Configurações</small></span>
+      </button>
     </aside>
   );
 }

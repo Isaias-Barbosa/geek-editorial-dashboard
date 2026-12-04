@@ -40,7 +40,12 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
   const [hashtags, setHashtags] = useState(item?.hashtags ?? '');
   const [script, setScript] = useState(item?.script ?? '');
   const [artPrompt, setArtPrompt] = useState(item?.artPrompt ?? '');
-  const [imageUrl, setImageUrl] = useState(item?.imageUrl ?? '');
+  const [imageUrls, setImageUrls] = useState<string[]>(() => {
+    const listed = item?.imageUrls?.filter(Boolean) ?? [];
+    if (listed.length) return listed;
+    return item?.imageUrl ? [item.imageUrl] : [];
+  });
+  const [imageDraft, setImageDraft] = useState('');
   const [videoUrl, setVideoUrl] = useState(item?.videoUrl ?? '');
   const [provider, setProvider] = useState(item?.generationProvider ?? '');
   const [scheduledInput, setScheduledInput] = useState(toLocalInput(item?.scheduledAtIso));
@@ -58,7 +63,7 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
   const canSchedule = status === 'Aprovado';
   const canPublish = status === 'Agendado' || status === 'Falhou';
   const isPublished = status === 'Publicado';
-  const hasImage = Boolean(imageUrl.trim());
+  const hasImage = imageUrls.some((value) => Boolean(value.trim()));
   const hasVideo = Boolean(videoUrl.trim());
   const hasMedia = item.format === 'Reel' ? hasVideo : hasImage;
   const imageLimitMb = health?.media.imageMaxUploadMb ?? Math.min(8, health?.media.maxUploadMb ?? 20);
@@ -75,7 +80,8 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
       hashtags,
       script,
       artPrompt,
-      imageUrl,
+      imageUrl: imageUrls[0] ?? '',
+      imageUrls,
       videoUrl,
       generationProvider: provider,
     };
@@ -133,18 +139,47 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
     }
   }
 
-  async function handleUpload(kind: 'image' | 'video', file: File) {
-    setBusy(`upload-${kind}`);
-    setMessage('Enviando arquivo…');
+  async function handleImageUploads(files: File[]) {
+    if (!files.length) return;
+    setBusy('upload-image');
+    setMessage(files.length > 1 ? 'Enviando imagens do carrossel…' : 'Enviando imagem…');
+    try {
+      const next = [...imageUrls];
+      let lastUploaded = null;
+      for (const file of files) {
+        const uploaded = await uploadMedia(file);
+        lastUploaded = uploaded;
+        const url = uploaded.path;
+        if (url && !next.includes(url)) next.push(url);
+      }
+      const limited = next.slice(0, 10);
+      setImageUrls(limited);
+      await onSave(item!.id, { ...fields(), imageUrl: limited[0] ?? '', imageUrls: limited });
+      if (limited.length > imageUrls.length) {
+        setMessage(limited.length > 1
+          ? `${limited.length} imagens prontas. A publicação sairá como carrossel.`
+          : 'Imagem enviada e salva.');
+      }
+      if (lastUploaded && !lastUploaded.publishable) {
+        setMessage('Arquivo salvo no painel. Configure a URL pública do servidor para a Meta conseguir baixar esta mídia.');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível enviar a imagem.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleVideoUpload(file: File) {
+    setBusy('upload-video');
+    setMessage('Enviando vídeo…');
     try {
       const uploaded = await uploadMedia(file);
-      const nextImage = kind === 'image' ? uploaded.path : imageUrl;
       // Vídeos usam a URL direta do R2 quando disponível: ela é estável mesmo
       // se o domínio do painel mudar, e a Meta baixa o MP4 sem passar pela API.
-      const nextVideo = kind === 'video' ? (uploaded.url || uploaded.path) : videoUrl;
-      if (kind === 'image') setImageUrl(nextImage);
-      else setVideoUrl(nextVideo);
-      await onSave(item!.id, { ...fields(), imageUrl: nextImage, videoUrl: nextVideo });
+      const nextVideo = uploaded.url || uploaded.path;
+      setVideoUrl(nextVideo);
+      await onSave(item!.id, { ...fields(), imageUrl: imageUrls[0] ?? '', imageUrls, videoUrl: nextVideo });
       if (uploaded.storage === 'r2') {
         setMessage('Vídeo enviado ao Cloudflare R2. A Meta já consegue baixar esta mídia pela URL pública.');
       } else {
@@ -153,10 +188,29 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
           : 'Arquivo salvo no armazenamento do painel. Falta configurar PUBLIC_MEDIA_BASE_URL com a URL pública deste painel para a Meta conseguir baixar a mídia.');
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Não foi possível enviar o arquivo.');
+      setMessage(error instanceof Error ? error.message : 'Não foi possível enviar o vídeo.');
     } finally {
       setBusy(null);
     }
+  }
+
+  function addImageUrl(value: string) {
+    const clean = value.trim();
+    if (!clean) return;
+    if (!/^(https?:\/\/|\/media\/)/i.test(clean)) {
+      setMessage('Use uma URL https ou envie o arquivo pelo painel.');
+      return;
+    }
+    if (imageUrls.length >= 10) {
+      setMessage('O Instagram aceita no máximo 10 imagens por carrossel.');
+      return;
+    }
+    setImageUrls((current) => (current.includes(clean) ? current : [...current, clean]));
+    setImageDraft('');
+  }
+
+  function removeImage(index: number) {
+    setImageUrls((current) => current.filter((_, position) => position !== index));
   }
 
   async function handlePublish() {
@@ -319,29 +373,57 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
             <textarea className="editor-textarea" id="studio-art" onChange={(event) => setArtPrompt(event.target.value)} rows={10} value={artPrompt} />
             <button className="text-button" onClick={() => copy('prompt', artPrompt)} type="button">{copied === 'prompt' ? 'Copiado' : 'Copiar prompt'}</button>
 
-            <label className="editor-label" htmlFor="studio-image">URL pública da imagem final</label>
-            <input className="editor-input" id="studio-image" onChange={(event) => setImageUrl(event.target.value)} placeholder="https://…/capa.jpg" value={imageUrl} />
-            {hasImage ? (
-              <div className="image-preview">
-                <img alt="Prévia da capa" referrerPolicy="no-referrer" src={imageUrl} />
-                <small>A Meta precisa conseguir abrir esta URL. Use HTTPS, sem login.</small>
-              </div>
-            ) : null}
+            <label className="editor-label" htmlFor="studio-image">Imagens do post (carrossel)</label>
+            <div className="inline-field">
+              <input
+                className="editor-input"
+                id="studio-image"
+                onChange={(event) => setImageDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addImageUrl(imageDraft);
+                  }
+                }}
+                placeholder="https://…/slide-1.jpg"
+                value={imageDraft}
+              />
+              <button className="text-button" onClick={() => addImageUrl(imageDraft)} type="button">Adicionar</button>
+            </div>
+            <p className="field-hint">
+              {imageUrls.length}/10 imagens. Com 2 ou mais, o Instagram publica como carrossel. A Meta precisa abrir cada URL via HTTPS.
+            </p>
 
-            <label className="editor-label" htmlFor="upload-image">Ou envie a imagem para o armazenamento do painel</label>
+            {imageUrls.length ? (
+              <ol className="carousel-editor">
+                {imageUrls.map((url, index) => (
+                  <li key={`${url}-${index}`}>
+                    <span className="carousel-index">{index + 1}</span>
+                    <img alt={`Slide ${index + 1}`} referrerPolicy="no-referrer" src={url} />
+                    <span className="carousel-url">{url}</span>
+                    <button className="text-button" onClick={() => removeImage(index)} type="button">Remover</button>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted">Nenhuma imagem adicionada. Você pode colar URLs ou enviar arquivos abaixo.</p>
+            )}
+
+            <label className="editor-label" htmlFor="upload-image">Ou envie imagens para o armazenamento do painel</label>
             <input
               accept="image/jpeg,image/png,image/webp"
               className="editor-input media-file"
               disabled={busy === 'upload-image'}
               id="upload-image"
+              multiple
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
-                if (file) void handleUpload('image', file);
+                if (files.length) void handleImageUploads(files);
               }}
               type="file"
             />
-            <p className="field-hint">JPG, PNG ou WebP até {imageLimitMb} MB. A imagem fica no Neon e é servida em /media/…</p>
+            <p className="field-hint">JPG, PNG ou WebP até {imageLimitMb} MB cada. Selecione várias para montar o carrossel.</p>
 
             <label className="editor-label" htmlFor="studio-video">URL pública do vídeo (Reels)</label>
             <input className="editor-input" id="studio-video" onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/reel.mp4" value={videoUrl} />
@@ -358,7 +440,7 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (file) void handleUpload('video', file);
+                if (file) void handleVideoUpload(file);
               }}
               type="file"
             />

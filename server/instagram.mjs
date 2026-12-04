@@ -1,8 +1,5 @@
 import { publicBaseUrl } from './config.mjs';
-
-const graphVersion = process.env.INSTAGRAM_GRAPH_VERSION ?? 'v23.0';
-const userId = process.env.INSTAGRAM_USER_ID ?? '';
-const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN ?? '';
+import { getInstagramConfig } from './settings.mjs';
 
 export class PublishError extends Error {
   constructor(message, status = 400, code = 'publish_error') {
@@ -12,13 +9,16 @@ export class PublishError extends Error {
   }
 }
 
-export function instagramStatus() {
+export async function instagramStatus() {
+  const config = await getInstagramConfig();
   return {
-    configured: Boolean(userId && accessToken),
-    graphVersion,
-    hasUser: Boolean(userId),
-    hasToken: Boolean(accessToken),
+    configured: Boolean(config.userId && config.accessToken),
+    graphVersion: config.graphVersion,
+    hasUser: Boolean(config.userId),
+    hasToken: Boolean(config.accessToken),
     publicBaseUrlConfigured: Boolean(publicBaseUrl),
+    userIdSource: config.userIdSource,
+    tokenSource: config.tokenSource,
   };
 }
 
@@ -40,6 +40,9 @@ function assertPublicHttps(value, label) {
   } catch {
     throw new PublishError(`${label} não é uma URL válida.`, 400, 'invalid_media_url');
   }
+  if (parsed.protocol !== 'https:') {
+    throw new PublishError(`${label} precisa usar HTTPS.`, 400, 'invalid_media_url');
+  }
   const host = parsed.hostname.toLowerCase();
   const isPrivate = host === 'localhost'
     || host === '127.0.0.1'
@@ -54,7 +57,7 @@ function assertPublicHttps(value, label) {
   return resolved;
 }
 
-async function graphFetch(path, body) {
+async function graphFetch(path, body, accessToken, graphVersion) {
   const response = await fetch(`https://graph.facebook.com/${graphVersion}/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -71,7 +74,7 @@ async function graphFetch(path, body) {
   return payload;
 }
 
-async function waitForReel(containerId) {
+async function waitForReel(containerId, accessToken, graphVersion) {
   for (let attempt = 0; attempt < 15; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     const response = await fetch(
@@ -95,34 +98,85 @@ function captionFor(content) {
   return [body, hashtags].filter(Boolean).join('\n\n');
 }
 
+function imageUrlsFor(content) {
+  const listed = Array.isArray(content.imageUrls) ? content.imageUrls : [];
+  return [...listed, content.imageUrl]
+    .map((value) => String(value ?? '').trim())
+    .filter(Boolean)
+    .filter((value, index, all) => all.indexOf(value) === index)
+    .slice(0, 10);
+}
+
 export async function publishToInstagram(content) {
-  if (!instagramStatus().configured) {
+  const config = await getInstagramConfig();
+  if (!config.userId || !config.accessToken) {
     throw new PublishError(
-      'Instagram não conectado. Preencha INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN no .env para publicar automaticamente.',
+      'Instagram não conectado. Configure o ID e o token em Configurações ou nas variáveis do servidor.',
       409,
       'not_configured',
     );
   }
 
+  const { userId, accessToken, graphVersion } = config;
   const caption = captionFor(content);
   const isReel = content.contentType === 'reel';
-  const mediaSource = isReel ? content.videoUrl : content.imageUrl;
-  const label = isReel ? 'O vídeo do Reel' : 'A imagem de capa';
-  const mediaUrl = assertPublicHttps(mediaSource, label);
+  const images = imageUrlsFor(content);
 
-  const containerBody = isReel
-    ? { media_type: 'REELS', video_url: mediaUrl, caption, share_to_feed: 'true', access_token: accessToken }
-    : { image_url: mediaUrl, caption, access_token: accessToken };
+  let containerBody;
+  let mediaUrl;
 
-  const container = await graphFetch(`${userId}/media`, containerBody);
+  if (isReel) {
+    mediaUrl = assertPublicHttps(content.videoUrl, 'O vídeo do Reel');
+    containerBody = {
+      media_type: 'REELS',
+      video_url: mediaUrl,
+      caption,
+      share_to_feed: 'true',
+      access_token: accessToken,
+    };
+  } else if (images.length > 1) {
+    const children = [];
+    for (const [index, image] of images.entries()) {
+      const childUrl = assertPublicHttps(image, `A imagem ${index + 1} do carrossel`);
+      const child = await graphFetch(`${userId}/media`, {
+        media_type: 'IMAGE',
+        image_url: childUrl,
+        access_token: accessToken,
+      }, accessToken, graphVersion);
+      if (!child.id) throw new PublishError(`A Meta não retornou o slide ${index + 1} do carrossel.`, 502, 'missing_container');
+      children.push(child.id);
+    }
+    containerBody = {
+      media_type: 'CAROUSEL',
+      children: children.join(','),
+      caption,
+      access_token: accessToken,
+    };
+    mediaUrl = images[0];
+  } else {
+    mediaUrl = assertPublicHttps(images[0], 'A imagem de capa');
+    containerBody = {
+      media_type: 'IMAGE',
+      image_url: mediaUrl,
+      caption,
+      access_token: accessToken,
+    };
+  }
+
+  const container = await graphFetch(`${userId}/media`, containerBody, accessToken, graphVersion);
   if (!container.id) throw new PublishError('A Meta não retornou o contêiner da publicação.', 502, 'missing_container');
 
-  if (isReel) await waitForReel(container.id);
+  if (isReel) await waitForReel(container.id, accessToken, graphVersion);
 
   const published = await graphFetch(`${userId}/media_publish`, {
     creation_id: container.id,
     access_token: accessToken,
-  });
+  }, accessToken, graphVersion);
 
-  return { mediaId: published.id ?? null, containerId: container.id, mediaUrl };
+  return {
+    mediaId: published.id ?? null,
+    containerId: container.id,
+    mediaUrl,
+    mediaCount: isReel ? 1 : images.length,
+  };
 }

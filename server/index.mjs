@@ -8,6 +8,7 @@ import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
 import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
+import { getSettingsView, saveInstagramConfig } from './settings.mjs';
 import {
   absoluteMediaUrl,
   imageMaxMb,
@@ -115,11 +116,11 @@ async function syncAll({ limit = 12 } = {}) {
   return syncInFlight;
 }
 
-app.get('/api/health', (_request, response) => {
+app.get('/api/health', async (_request, response) => {
   response.json({
     status: 'ok',
     databaseConfigured,
-    instagram: instagramStatus(),
+    instagram: await instagramStatus(),
     media: {
       maxUploadMb: mediaMaxMb,
       imageMaxUploadMb: imageMaxMb,
@@ -232,23 +233,59 @@ app.get('/api/content', async (_request, response) => {
 
 app.post('/api/content', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const { title, contentType, brief, sourceUrl, sourceItemId } = request.body ?? {};
+  const body = request.body ?? {};
+  const { title, contentType, brief, sourceUrl, sourceItemId, scheduledAt, autoPublish } = body;
   if (typeof title !== 'string' || !title.trim() || typeof brief !== 'string' || !validContentTypes.has(contentType)) {
     return response.status(400).json({ error: 'Dados de pauta inválidos.' });
   }
+
+  const parsedSchedule = scheduledAt ? new Date(scheduledAt) : null;
+  if (scheduledAt && (!parsedSchedule || Number.isNaN(parsedSchedule.getTime()))) {
+    return response.status(400).json({ error: 'Informe uma data e hora válidas para agendar.' });
+  }
+
+  const text = (key) => (typeof body[key] === 'string' ? body[key] : null);
+  const images = Array.isArray(body.imageUrls)
+    ? body.imageUrls.map((value) => String(value ?? '').trim()).filter(Boolean).slice(0, 10)
+    : [];
+
   try {
-    const item = await createContentItem({
+    let item = await createContentItem({
       title: title.trim(),
       contentType,
       brief: brief.trim(),
       sourceItemId: typeof sourceItemId === 'string' ? sourceItemId : null,
+      imageUrls: images,
     });
+
+    const hasDetails = ['headline', 'caption', 'hashtags', 'script', 'artPrompt', 'videoUrl'].some((key) => typeof body[key] === 'string');
+    if (hasDetails || images.length) {
+      item = await updateContentItemDetails(item.id, {
+        title: item.title,
+        brief: item.brief,
+        headline: text('headline'),
+        caption: text('caption'),
+        hashtags: text('hashtags'),
+        script: text('script'),
+        artPrompt: text('artPrompt'),
+        imageUrl: images[0] ?? null,
+        imageUrls: images.length ? images : null,
+        videoUrl: text('videoUrl'),
+        generationProvider: text('generationProvider'),
+      });
+    }
+
+    if (parsedSchedule) {
+      item = await updateContentSchedule(item.id, parsedSchedule.toISOString(), Boolean(autoPublish));
+    }
+
     if (typeof sourceUrl === 'string' && sourceUrl) {
       const attached = await attachSourceToContent(item.id, sourceUrl);
       if (attached) item.sourceCount = Math.max(item.sourceCount ?? 0, 1);
     }
     response.status(201).json({ item });
-  } catch {
+  } catch (error) {
+    console.error('[pauta] falha ao criar:', error);
     response.status(500).json({ error: 'Não foi possível criar a pauta.' });
   }
 });
@@ -329,6 +366,33 @@ app.post('/api/content/:contentId/generate', async (request, response) => {
   }
 });
 
+const studioFormats = {
+  carousel: 'Carrossel',
+  reel: 'Reel',
+  news: 'Notícia',
+  comparison: 'Comparativo',
+  art: 'Arte',
+};
+
+app.post('/api/ai/generate', async (request, response) => {
+  const topic = String(request.body?.topic ?? '').trim();
+  const angle = String(request.body?.angle ?? '').trim();
+  const contentType = validContentTypes.has(request.body?.contentType) ? request.body.contentType : 'carousel';
+  if (topic.length < 3) {
+    return response.status(400).json({ error: 'Descreva o tema do post com pelo menos 3 caracteres.' });
+  }
+  try {
+    const generated = await generateStudio({
+      title: topic.slice(0, 120),
+      brief: angle.slice(0, 600) || `Crie um post de ${studioFormats[contentType].toLowerCase()} sobre ${topic}.`,
+      format: studioFormats[contentType],
+    }, []);
+    response.json({ generated, contentType });
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : 'Não foi possível gerar o conteúdo com IA.' });
+  }
+});
+
 app.post('/api/curiosity', async (request, response) => {
   try {
     const category = String(request.body?.category ?? 'geek').trim();
@@ -400,8 +464,29 @@ app.get('/api/stats', async (_request, response) => {
   }
 });
 
-app.get('/api/instagram', (_request, response) => {
-  response.json({ instagram: instagramStatus() });
+app.get('/api/instagram', async (_request, response) => {
+  response.json({ instagram: await instagramStatus() });
+});
+
+app.get('/api/settings', async (_request, response) => {
+  try {
+    response.json({ settings: await getSettingsView() });
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : 'Não foi possível carregar as configurações.' });
+  }
+});
+
+app.put('/api/settings', async (request, response) => {
+  try {
+    const settings = await saveInstagramConfig({
+      userId: request.body?.instagramUserId,
+      accessToken: request.body?.instagramAccessToken,
+      graphVersion: request.body?.instagramGraphVersion,
+    });
+    response.json({ settings });
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível salvar as configurações.' });
+  }
 });
 
 app.get('/api/maintenance', async (_request, response) => {
@@ -521,7 +606,9 @@ app.use((error, _request, response, _next) => {
 });
 
 async function processDuePublications() {
-  if (!databaseConfigured || !instagramStatus().configured) return;
+  if (!databaseConfigured) return;
+  const status = await instagramStatus().catch(() => null);
+  if (!status?.configured) return;
   try {
     const due = await listDueScheduled(5);
     for (const item of due) {

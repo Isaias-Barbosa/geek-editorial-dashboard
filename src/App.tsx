@@ -7,19 +7,25 @@ import {
   loadHealth,
   loadInstagramStatus,
   loadMaintenance,
+  loadSettings,
   loadStats,
   publishContent,
   runMaintenanceCleanup,
+  saveSettings as saveSettingsApi,
   scheduleContent,
   syncAllSources,
   toContentItem,
   updateContentDetails,
   updateContentStatus,
 } from './api';
+import type { CreateContentInput } from './api';
+import { AICreationView } from './components/AICreationView';
 import { CalendarView } from './components/CalendarView';
 import { DetailPanel } from './components/DetailPanel';
 import { IdeaGenerator } from './components/IdeaGenerator';
+import { ManualPublishingView } from './components/ManualPublishingView';
 import { PipelineBoard } from './components/PipelineBoard';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
 import { StatsView } from './components/StatsView';
@@ -33,6 +39,7 @@ import type {
   InstagramStatus,
   MaintenanceStatus,
   ProductionFields,
+  Settings,
   Stats,
   StudioResult,
 } from './types';
@@ -47,6 +54,7 @@ export default function App() {
   const [instagram, setInstagram] = useState<InstagramStatus | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [cleaning, setCleaning] = useState(false);
 
@@ -71,6 +79,9 @@ export default function App() {
     loadMaintenance().then((status) => {
       if (isCurrent) setMaintenance(status);
     }).catch(() => {});
+    loadSettings().then((loaded) => {
+      if (isCurrent) setSettings(loaded);
+    }).catch(() => {});
     return () => { isCurrent = false; };
   }, []);
 
@@ -84,6 +95,36 @@ export default function App() {
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : 'Não foi possível criar a pauta.');
     }
+  }
+
+  async function createManualPublication(input: CreateContentInput) {
+    const newItem = await createContent(input);
+    setItems((currentItems) => [newItem, ...currentItems]);
+    setFeedback('Publicação salva no Neon e agendada.');
+    refreshStats();
+    return newItem;
+  }
+
+  async function handleSaveSettings(input: {
+    instagramUserId: string;
+    instagramAccessToken?: string;
+    instagramGraphVersion: string;
+  }) {
+    const saved = await saveSettingsApi(input);
+    setSettings(saved);
+    const status = await loadInstagramStatus().catch(() => null);
+    if (status) setInstagram(status);
+    setFeedback('Configurações do Instagram salvas no painel.');
+    return saved;
+  }
+
+  async function refreshSettings() {
+    const [loaded, status] = await Promise.all([
+      loadSettings(),
+      loadInstagramStatus().catch(() => null),
+    ]);
+    setSettings(loaded);
+    if (status) setInstagram(status);
   }
 
   async function createFromRadarItem(itemId: string) {
@@ -248,15 +289,43 @@ export default function App() {
       <section className="workspace">
         <header className="topbar">
           <div>
-            <p className="eyebrow">PAINEL EDITORIAL · {todayLabel}</p>
-            <h1>Olá, criador <span>✦</span></h1>
-            <p className="topbar-subtitle">Radar, estúdio e agenda em uma página só. O próximo post começa aqui.</p>
+            <p className="eyebrow">
+              {currentView === 'Publicações manuais'
+                ? 'PUBLICAÇÃO MANUAL'
+                : currentView === 'Criação com IA'
+                  ? 'CRIAÇÃO COM IA'
+                  : currentView === 'Configurações'
+                    ? 'CONFIGURAÇÕES DO PAINEL'
+                    : `PAINEL EDITORIAL · ${todayLabel}`}
+            </p>
+            <h1>
+              {currentView === 'Publicações manuais'
+                ? 'Crie e agende em lote'
+                : currentView === 'Criação com IA'
+                  ? 'Sua próxima pauta, com IA'
+                  : currentView === 'Configurações'
+                    ? 'Configure e venda'
+                    : <>Olá, criador <span>✦</span></>}
+            </h1>
+            <p className="topbar-subtitle">
+              {currentView === 'Publicações manuais'
+                ? 'Escreva, monte o carrossel e deixe várias publicações prontas na agenda.'
+                : currentView === 'Criação com IA'
+                  ? 'Gere headline, legenda, roteiro e arte. Revise e agende sem sair da página.'
+                  : currentView === 'Configurações'
+                    ? 'Conecte o Instagram, acompanhe o status técnico e explique o fluxo para o comprador.'
+                    : 'Radar, estúdio e agenda em uma página só. O próximo post começa aqui.'}
+            </p>
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" disabled={syncing} onClick={handleSyncAll} type="button">
-              {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
-            </button>
-            <button className="primary-button new-post" onClick={createDraft} type="button"><span>+</span> Nova pauta</button>
+            {currentView !== 'Configurações' ? (
+              <button className="secondary-button" disabled={syncing} onClick={handleSyncAll} type="button">
+                {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
+              </button>
+            ) : null}
+            {currentView !== 'Publicações manuais' && currentView !== 'Criação com IA' && currentView !== 'Configurações' ? (
+              <button className="primary-button new-post" onClick={createDraft} type="button"><span>+</span> Nova pauta</button>
+            ) : null}
           </div>
         </header>
         {feedback ? <p className="app-feedback" role="status">{feedback}</p> : null}
@@ -273,6 +342,18 @@ export default function App() {
             maintenance={maintenance}
             onCleanup={handleCleanup}
             stats={stats}
+          />
+        ) : currentView === 'Publicações manuais' ? (
+          <ManualPublishingView items={items} onCreate={createManualPublication} onSelect={setSelectedItem} />
+        ) : currentView === 'Criação com IA' ? (
+          <AICreationView items={items} onCreate={createManualPublication} onSelect={setSelectedItem} />
+        ) : currentView === 'Configurações' ? (
+          <SettingsView
+            health={health}
+            instagram={instagram}
+            onRefresh={refreshSettings}
+            onSave={handleSaveSettings}
+            settings={settings}
           />
         ) : (
           <>

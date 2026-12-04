@@ -2,7 +2,9 @@
 
 Painel editorial para transformar notícias de cultura geek em posts, carrosséis, Reels e artes para o Instagram. O fluxo é: **radar RSS → pauta → revisão → agenda → publicação**.
 
-O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso.
+O projeto separa três formas de produção: **Publicações manuais** (criar vários posts e agendar em lote), **Criação com IA** (gerar manchete, legenda, roteiro e prompt, revisar e agendar) e **Radar/Pautas** (transformar notícias em conteúdo). A página **Configurações** conecta o Instagram, mostra o status técnico e explica o sistema para quem compra o projeto.
+
+O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso. Credenciais do Instagram, Neon, OpenRouter e R2 ficam no servidor e nunca são enviadas ao navegador em claro.
 
 ## Executar localmente
 
@@ -57,9 +59,13 @@ Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem i
 - **Fila de manchetes** com filtros por categoria/fonte, imagem, resumo, link original e botão de arquivar.
 - **Filtro de afinidade** que esconde por padrão assuntos fora do nicho (carros, imóveis, finanças, política, esportes), com opção de revelar todos.
 - **Criação de pauta com origem vinculada**: a manchete vira pauta sem perder a fonte.
+- **Publicações manuais em lote**: página dedicada para escrever vários posts, montar carrosséis e deixar todos agendados de uma vez.
+- **Criação com IA em página própria**: tema + ângulo geram manchete, legenda, hashtags, roteiro e prompt de arte; o resultado é editável e pode ser agendado na hora.
 - **Estúdio de conteúdo** que gera manchete, legenda, hashtags, roteiro de Reel de 30s e prompt de capa.
 - **Gerador de pautas sem RSS** com abas de curiosidades e comparativos. O comparativo produz critérios, veredito, slides de carrossel, legenda e roteiro de Reel, com seeds locais e IA opcional.
 - **Calendário editorial** por mês com pautas agendadas e publicadas.
+- **Carrossel no Instagram** com até 10 imagens por post, usando contêineres filhos da Graph API.
+- **Página de configurações** com ID, token mascarado, versão da Graph API, status do armazenamento e explicação do fluxo de venda.
 - **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
 - **Armazenamento de vídeos no Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
 - **Métricas internas** de produção por status, formato e categoria, além do status de armazenamento e limpeza.
@@ -87,7 +93,10 @@ O catálogo fica em `server/sources.mjs`. Para adicionar uma fonte, copie um blo
 
 ## Publicação no Instagram
 
-Preencha no `.env`:
+A conta pode ser conectada de duas formas:
+
+1. **Pelo painel**, em **Configurações**: salve o ID numérico, o token de longa duração e a versão da Graph API. Esses valores ficam em `app_settings` no Neon e têm prioridade sobre o `.env`.
+2. **Por variáveis de ambiente**, como fallback para deploys automatizados.
 
 ```env
 INSTAGRAM_USER_ID=...
@@ -97,6 +106,8 @@ PUBLIC_MEDIA_BASE_URL=https://seu-dominio-publico.com
 MEDIA_MAX_MB=100
 ```
 
+O `GET /api/settings` devolve o token apenas mascarado (`instagramAccessTokenMasked`). O token em claro nunca é enviado ao navegador e só é usado pelo servidor nas chamadas à Meta. No painel, deixe o campo de token em branco para manter o valor atual.
+
 O R2 é opcional, mas recomendado para Reels. As variáveis estão na seção de armazenamento acima.
 
 Requisitos da Meta:
@@ -104,7 +115,17 @@ Requisitos da Meta:
 - conta profissional (criador ou empresa) vinculada a uma página do Facebook;
 - app com permissões de conteúdo e token de longa duração;
 - imagem em URL pública HTTPS, sem login, ou vídeo MP4 público para Reels;
-- `PUBLIC_MEDIA_BASE_URL` **não é a URL do Neon**: é a origem pública HTTPS deste servidor.
+- `PUBLIC_MEDIA_BASE_URL` **não é a URL do Neon**: é a origem pública HTTPS deste servidor. Em Render, Railway e Northflank o servidor detecta a origem automaticamente.
+
+### Carrossel com várias imagens
+
+O campo legado `image_url` continua existindo, e a lista fica em `image_urls` (`JSONB`). Na aba **Arte** do estúdio, ou nas páginas de publicação manual/IA, você pode:
+
+- colar URLs públicas HTTPS;
+- enviar várias imagens do computador;
+- remover e reordenar a lista até 10 imagens.
+
+Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cria um contêiner filho `IMAGE` para cada slide e um contêiner pai `CAROUSEL` com `children` e a legenda apenas no pai. O limite do Instagram é de 10 imagens por carrossel; o painel valida isso antes de chamar a Meta.
 
 ### Armazenamento de mídia: Neon + Cloudflare R2
 
@@ -112,7 +133,7 @@ O Neon continua sendo o banco editorial (pautas, fontes, radar, agenda). Para m�
 
 | Arquivo | Onde fica | Limite padrão |
 | --- | --- | --- |
-| Imagem de capa (JPG, PNG, WebP) | Neon (`media_files.data`) | 8 MB |
+| Imagens do post/carrossel (JPG, PNG, WebP) | Neon (`media_files.data`) | 8 MB por imagem, até 10 imagens |
 | Vídeo de Reel (MP4, MOV) | Cloudflare R2 | 100 MB com R2; 20 MB sem R2 |
 
 Os bytes de imagem são servidos por este projeto em `GET /media/:id`. Vídeos no R2 usam a URL pública direta do bucket e `/media/:id` responde com `302` para ela. A rota é pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
@@ -158,6 +179,20 @@ Uma verificação roda a cada hora enquanto o servidor estiver acordado e execut
 Sem as variáveis do Instagram, o painel continua funcionando em **modo manual**: gera legenda e arte, mas a publicação é feita por você no Instagram.
 
 A fila de publicação só envia pautas com status **Agendado**, com **publicar automaticamente** marcado e horário já vencido. Erros ficam registrados em `publish_error` e o item vai para **Falhou**, sem tentativa infinita.
+
+## Páginas de produção
+
+### Publicações manuais
+
+A página **Publicações manuais** é um construtor de lote. Para cada post, informe título interno, formato, briefing, legenda, hashtags, imagens do carrossel (ou vídeo do Reel), data/hora e se a publicação é automática. Clique em **Adicionar à fila** para montar vários posts e depois em **Criar e agendar** para salvar todos de uma vez.
+
+O lote é local até você salvar; nada é publicado no Instagram sem revisão e sem a opção de automação marcada. Depois de salvar, cada pauta fica com status **Agendado** e pode ser aberta no estúdio para ajustar mídia, copy ou horário.
+
+### Criação com IA
+
+A página **Criação com IA** recebe um tema, um ângulo opcional e o formato. A API `POST /api/ai/generate` monta manchete, legenda, hashtags, roteiro de Reel e prompt de arte usando o OpenRouter quando configurado, com fallback para o modelo local. O rascunho fica editável na própria página; depois você adiciona imagens, escolhe o horário e cria a pauta agendada.
+
+A IA não publica sozinha: ela só gera uma sugestão. A revisão de fatos, direitos de imagem e tom continua obrigatória.
 
 ## Geração com IA (opcional)
 
@@ -206,8 +241,9 @@ server/studio.mjs       geração de copy, roteiro, curiosidades e comparativos
 server/media.mjs        upload e leitura de imagens no Neon e vídeos no R2
 server/storage.mjs      cliente S3 do Cloudflare R2
 server/maintenance.mjs  limpeza diária de vídeos publicados e órfãos
-server/instagram.mjs    Graph API e publicação
-src/components          radar, calendário, estúdio e métricas
+server/settings.mjs     configurações editáveis do Instagram (token mascarado)
+server/instagram.mjs    Graph API, carrossel e publicação
+src/components          radar, calendário, estúdio, publicações manuais, IA, configurações e métricas
 database/schema.sql     instalação limpa do banco
 scripts/check-feeds.mjs diagnóstico dos feeds
 scripts/backfill-relevance.mjs recalcula a afinidade das manchetes antigas

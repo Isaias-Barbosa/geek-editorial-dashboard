@@ -27,6 +27,7 @@ async function applyMigrations() {
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS script TEXT`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS art_prompt TEXT`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS image_url TEXT`;
+  await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS image_urls JSONB NOT NULL DEFAULT '[]'::jsonb`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS video_url TEXT`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS auto_publish BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ`;
