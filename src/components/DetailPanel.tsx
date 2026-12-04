@@ -175,13 +175,15 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
     setMessage('Enviando vídeo…');
     try {
       const uploaded = await uploadMedia(file);
-      // Vídeos usam a URL direta do R2 quando disponível: ela é estável mesmo
-      // se o domínio do painel mudar, e a Meta baixa o MP4 sem passar pela API.
+      // Vídeos usam a URL direta do R2/Supabase quando disponível: ela é estável
+      // mesmo se o domínio do painel mudar, e a Meta baixa o MP4 sem passar pela API.
       const nextVideo = uploaded.url || uploaded.path;
       setVideoUrl(nextVideo);
       await onSave(item!.id, { ...fields(), imageUrl: imageUrls[0] ?? '', imageUrls, videoUrl: nextVideo });
       if (uploaded.storage === 'r2') {
         setMessage('Vídeo enviado ao Cloudflare R2. A Meta já consegue baixar esta mídia pela URL pública.');
+      } else if (uploaded.storage === 'supabase') {
+        setMessage('Vídeo enviado ao Supabase Storage. A Meta já consegue baixar esta mídia pela URL pública.');
       } else {
         setMessage(uploaded.publishable
           ? 'Arquivo enviado e salvo. A Meta já consegue baixar esta mídia.'
@@ -357,7 +359,7 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
                 <li>4 cenas de 5–8 segundos com movimento.</li>
                 <li>Voz sintetizada com uso comercial liberado.</li>
                 <li>Trilha original ou licenciada; nunca áudio de terceiros.</li>
-                <li>Vídeo final hospedado em URL pública HTTPS (Cloudflare R2) para publicar pelo painel.</li>
+                <li>Vídeo final hospedado em URL pública HTTPS (Cloudflare R2 ou Supabase) para publicar pelo painel.</li>
               </ul>
             </div>
           </div>
@@ -430,7 +432,11 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
             <p className="field-hint">Obrigatório apenas para publicar Reels pelo painel. Aceita URL do R2 ou de outro armazenamento público.</p>
 
             <label className="editor-label" htmlFor="upload-video">
-              {videoStorage === 'r2' ? 'Ou envie o vídeo do Reel para o Cloudflare R2' : 'Ou envie o vídeo do Reel para o armazenamento do painel'}
+              {videoStorage === 'r2'
+                ? 'Ou envie o vídeo do Reel para o Cloudflare R2'
+                : videoStorage === 'supabase'
+                  ? 'Ou envie o vídeo do Reel para o Supabase Storage'
+                  : 'Ou envie o vídeo do Reel para o armazenamento do painel'}
             </label>
             <input
               accept="video/mp4,video/quicktime"
@@ -448,7 +454,9 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
               MP4 ou MOV até {videoLimitMb} MB.
               {videoStorage === 'r2'
                 ? ' O vídeo vai para o R2 e a limpeza diária remove cópias publicadas depois de ' + cleanupHours + 'h.'
-                : ' Sem R2 configurado, o vídeo fica no Neon e tem limite de 20 MB.'}
+                : videoStorage === 'supabase'
+                  ? ' O vídeo vai para o Supabase Storage e a limpeza diária remove cópias publicadas depois de ' + cleanupHours + 'h.'
+                  : ' Sem Supabase ou R2 configurado, o vídeo fica no Neon e tem limite de 20 MB.'}
             </p>
 
             <div className="production-plan">

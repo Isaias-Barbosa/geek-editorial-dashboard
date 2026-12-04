@@ -120,17 +120,17 @@ export function StatsView({ stats, instagram, health, maintenance, cleaning, onC
         <article className="stats-panel maintenance-panel">
           <div className="stats-panel-heading">
             <h3>Armazenamento e limpeza</h3>
-            <span className={maintenance?.r2Configured ? 'connected' : 'disconnected'}>
-              {maintenance?.r2Configured ? 'R2 ativo' : 'Neon'}
+            <span className={maintenance?.r2Configured || maintenance?.supabaseConfigured ? 'connected' : 'disconnected'}>
+              {maintenance?.r2Configured ? 'R2 ativo' : maintenance?.supabaseConfigured ? 'Supabase ativo' : 'Neon'}
             </span>
           </div>
           {maintenance ? (
             <>
               <div className="maintenance-cards">
                 <div>
-                  <span>Vídeos no R2</span>
-                  <strong>{formatBytes(maintenance.media.r2Bytes)}</strong>
-                  <small>{maintenance.media.r2Count} arquivo(s)</small>
+                  <span>Vídeos fora do Neon</span>
+                  <strong>{formatBytes(maintenance.media.r2Bytes + maintenance.media.supabaseBytes)}</strong>
+                  <small>{maintenance.media.r2Count + maintenance.media.supabaseCount} arquivo(s)</small>
                 </div>
                 <div>
                   <span>Imagens no Neon</span>
@@ -163,7 +163,7 @@ export function StatsView({ stats, instagram, health, maintenance, cleaning, onC
           )}
           <p className="muted">
             Limite atual: {health?.media.videoMaxUploadMb ?? health?.media.maxUploadMb ?? 20} MB por vídeo e{' '}
-            {health?.media.imageMaxUploadMb ?? 8} MB por imagem. Uploads de vídeo vão para o R2 quando configurado;
+            {health?.media.imageMaxUploadMb ?? 8} MB por imagem. Uploads de vídeo vão para o Supabase ou R2 quando configurado;
             imagens continuam no Neon.
           </p>
         </article>

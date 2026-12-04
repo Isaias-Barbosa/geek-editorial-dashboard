@@ -1,7 +1,7 @@
 import { sql } from './db.mjs';
 import { deleteMedia } from './media.mjs';
 import { ensureSchema } from './migrate.mjs';
-import { r2Configured } from './storage.mjs';
+import { r2Configured, supabaseConfigured } from './storage.mjs';
 
 function clampNumber(value, fallback, min, max) {
   const parsed = Number(value);
@@ -15,7 +15,7 @@ const intervalHours = clampNumber(process.env.MEDIA_CLEANUP_INTERVAL_HOURS, 24, 
 const cleanupEnabled = process.env.MEDIA_CLEANUP_ENABLED !== 'false';
 
 export function maintenanceConfig() {
-  return { enabled: cleanupEnabled, afterHours, orphanDays, intervalHours, r2Configured };
+  return { enabled: cleanupEnabled, afterHours, orphanDays, intervalHours, r2Configured, supabaseConfigured };
 }
 
 async function readSetting(key) {
@@ -232,6 +232,8 @@ export async function getMaintenanceStatus() {
     totalBytes: 0,
     r2Count: 0,
     r2Bytes: 0,
+    supabaseCount: 0,
+    supabaseBytes: 0,
     dbCount: 0,
     dbBytes: 0,
     pendingPublishedVideos: Number(pending?.count ?? 0),
@@ -244,6 +246,9 @@ export async function getMaintenanceStatus() {
     if (row.storage === 'r2') {
       media.r2Count = count;
       media.r2Bytes = bytes;
+    } else if (row.storage === 'supabase') {
+      media.supabaseCount = count;
+      media.supabaseBytes = bytes;
     } else {
       media.dbCount += count;
       media.dbBytes += bytes;

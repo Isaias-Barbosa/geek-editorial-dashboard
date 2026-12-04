@@ -35,6 +35,12 @@ services:
         sync: false
       - key: R2_REGION
         value: auto
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: media
       - key: MEDIA_CLEANUP_ENABLED
         value: "true"
       - key: MEDIA_CLEANUP_AFTER_HOURS

@@ -21,8 +21,8 @@ O Render Free não pede cartão e dá 750 horas de instância por workspace por 
 
 1. Envie o repositório para o GitHub (o `.env` fica de fora).
 2. Em [dashboard.render.com](https://dashboard.render.com): **New → Blueprint**, conecte o repositório e aplique o `render.yaml`.
-3. Preencha os segredos `DATABASE_URL` e `INSTAGRAM_ACCESS_TOKEN` quando o Render pedir. O restante já vem do blueprint. As variáveis do Cloudflare R2 são opcionais: sem elas, vídeos ficam no Neon com limite de 20 MB.
-4. Faça o deploy e abra `https://<serviço>.onrender.com/api/health`. Confirme `instagram.configured: true`, `media.publishable: true` e, se configurou o R2, `media.r2.configured: true`.
+3. Preencha os segredos `DATABASE_URL` e `INSTAGRAM_ACCESS_TOKEN` quando o Render pedir. O restante já vem do blueprint. As variáveis do Supabase e do Cloudflare R2 são opcionais: sem elas, vídeos ficam no Neon com limite de 20 MB.
+4. Faça o deploy e abra `https://<serviço>.onrender.com/api/health`. Confirme `instagram.configured: true`, `media.publishable: true` e, se configurou armazenamento externo, `media.supabase.configured: true` ou `media.r2.configured: true`.
 
 `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Render define `RENDER_EXTERNAL_URL` e o servidor usa essa origem HTTPS automaticamente.
 
@@ -50,7 +50,7 @@ O Railway Free dá só US$ 1/mês de crédito e dorme após 5–10 minutos, ent�
 3. Configure as mesmas variáveis acima. `PUBLIC_MEDIA_BASE_URL` pode ficar vazio: o Railway define `RAILWAY_PUBLIC_DOMAIN`.
 4. Em **Settings → Networking**, gere o domínio público (`*.up.railway.app`).
 
-Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem ir para o Cloudflare R2. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
+Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem ir para o Supabase Storage ou o Cloudflare R2. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
 
 ## O que já funciona
 
@@ -67,7 +67,7 @@ Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem i
 - **Carrossel no Instagram** com até 10 imagens por post, usando contêineres filhos da Graph API.
 - **Página de configurações** com ID, token mascarado, versão da Graph API, status do armazenamento e explicação do fluxo de venda.
 - **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
-- **Armazenamento de vídeos no Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
+- **Armazenamento de vídeos no Supabase Storage ou Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
 - **Métricas internas** de produção por status, formato e categoria, além do status de armazenamento e limpeza.
 - **Modo IA opcional** via OpenRouter. Sem chave, o estúdio e os geradores usam modelos locais de rascunho.
 
@@ -108,7 +108,7 @@ MEDIA_MAX_MB=100
 
 O `GET /api/settings` devolve o token apenas mascarado (`instagramAccessTokenMasked`). O token em claro nunca é enviado ao navegador e só é usado pelo servidor nas chamadas à Meta. No painel, deixe o campo de token em branco para manter o valor atual.
 
-O R2 é opcional, mas recomendado para Reels. As variáveis estão na seção de armazenamento acima.
+O Supabase Storage (grátis, sem cartão) ou o R2 são opcionais, mas recomendados para Reels. As variáveis estão na seção de armazenamento acima.
 
 Requisitos da Meta:
 
@@ -127,18 +127,39 @@ O campo legado `image_url` continua existindo, e a lista fica em `image_urls` (`
 
 Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cria um contêiner filho `IMAGE` para cada slide e um contêiner pai `CAROUSEL` com `children` e a legenda apenas no pai. O limite do Instagram é de 10 imagens por carrossel; o painel valida isso antes de chamar a Meta.
 
-### Armazenamento de mídia: Neon + Cloudflare R2
+### Armazenamento de mídia: Neon + Supabase ou R2
 
 O Neon continua sendo o banco editorial (pautas, fontes, radar, agenda). Para mídia, a divisão é:
 
 | Arquivo | Onde fica | Limite padrão |
 | --- | --- | --- |
 | Imagens do post/carrossel (JPG, PNG, WebP) | Neon (`media_files.data`) | 8 MB por imagem, até 10 imagens |
-| Vídeo de Reel (MP4, MOV) | Cloudflare R2 | 100 MB com R2; 20 MB sem R2 |
+| Vídeo de Reel (MP4, MOV) | Supabase Storage ou Cloudflare R2 | 50 MB com Supabase; 100 MB com R2; 20 MB sem nenhum |
 
-Os bytes de imagem são servidos por este projeto em `GET /media/:id`. Vídeos no R2 usam a URL pública direta do bucket e `/media/:id` responde com `302` para ela. A rota é pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
+A ordem de preferência para vídeos é **R2 → Supabase → Neon**. Se você configurar apenas o Supabase, os vídeos vão para lá e o Neon fica livre para o conteúdo editorial. O upload continua sendo feito pela aba **Arte** do painel: o navegador envia o arquivo para a API, a API envia ao provedor e grava a URL pública na pauta. A service role key do Supabase nunca é enviada ao navegador.
 
-#### Configurar o Cloudflare R2
+Os bytes de imagem são servidos por este projeto em `GET /media/:id`. Vídeos no Supabase/R2 usam a URL pública direta do bucket e `/media/:id` responde com `302` para ela. A rota é pública de propósito, porque a Meta precisa baixar o arquivo sem autenticação.
+
+#### Configurar o Supabase Storage (grátis, sem cartão)
+
+1. Crie um projeto em [supabase.com](https://supabase.com) e abra **Project Settings → API**.
+2. Copie a **Project URL** e a **service_role key** (não use a anon key: ela não tem permissão de upload).
+3. Preencha no `.env` (ou no Render):
+
+```env
+SUPABASE_URL=https://seu-projeto.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=...
+SUPABASE_STORAGE_BUCKET=media
+# Opcional: URL pública customizada do bucket
+SUPABASE_PUBLIC_BASE_URL=
+```
+
+4. Rode `npm run storage:setup` uma vez. O script cria o bucket `media` e o deixa público. Se preferir, crie o bucket manualmente em **Storage** e marque **Public bucket**.
+5. Na aba **Arte** da pauta, envie o vídeo. O painel envia ao Supabase e grava a URL pública no item.
+
+O bucket precisa ser público para a Meta baixar o MP4 sem token. A service role key fica só no servidor. O plano gratuito do Supabase inclui 1 GB de armazenamento; para Reels de até 50 MB, isso cobre dezenas de vídeos.
+
+#### Configurar o Cloudflare R2 (opcional)
 
 1. No painel da Cloudflare, abra **R2 → Create bucket** e dê um nome (ex.: `nexo-geek-media`).
 2. Em **Settings → Public access**, habilite o domínio `r2.dev` ou conecte um domínio próprio.
@@ -161,17 +182,17 @@ O plano gratuito do R2 inclui 10 GB de armazenamento e não cobra egress, então
 Fluxo de publicação de um Reel:
 
 1. Gere o vídeo no VUZA (Colab) e baixe o MP4.
-2. Na aba **Arte** da pauta, envie o vídeo. O painel guarda o arquivo no R2 e grava no item a URL pública.
+2. Na aba **Arte** da pauta, envie o vídeo. O painel guarda o arquivo no Supabase/R2 e grava no item a URL pública.
 3. Revise legenda, capa e roteiro; aprove e agende ou publique manualmente.
-4. A Meta baixa o MP4 durante a publicação e guarda a cópia dela. Depois disso, a limpeza diária pode remover o arquivo do R2.
+4. A Meta baixa o MP4 durante a publicação e guarda a cópia dela. Depois disso, a limpeza diária pode remover o arquivo do Supabase/R2.
 
-Enquanto o painel rodar apenas em `localhost`, imagens no Neon não são alcançáveis pela Meta. Para testar, use um túnel HTTPS (`cloudflared tunnel --url http://localhost:3001`) em `PUBLIC_MEDIA_BASE_URL` ou faça o deploy. Vídeos no R2 já têm URL pública independente do painel.
+Enquanto o painel rodar apenas em `localhost`, imagens no Neon não são alcançáveis pela Meta. Para testar, use um túnel HTTPS (`cloudflared tunnel --url http://localhost:3001`) em `PUBLIC_MEDIA_BASE_URL` ou faça o deploy. Vídeos no Supabase/R2 já têm URL pública independente do painel.
 
 #### Limpeza automática
 
 Uma verificação roda a cada hora enquanto o servidor estiver acordado e executa no máximo uma limpeza a cada `MEDIA_CLEANUP_INTERVAL_HOURS` (padrão: 24h). O estado fica em `app_settings`, então reinícios não disparam limpezas duplicadas.
 
-- **Vídeos publicados:** remove o arquivo do R2/Neon quando a pauta está `published` há mais de `MEDIA_CLEANUP_AFTER_HOURS` (padrão: 24h) e nenhuma outra pauta usa a mesma mídia. A cópia oficial já está no Instagram.
+- **Vídeos publicados:** remove o arquivo do Supabase/R2/Neon quando a pauta está `published` há mais de `MEDIA_CLEANUP_AFTER_HOURS` (padrão: 24h) e nenhuma outra pauta usa a mesma mídia. A cópia oficial já está no Instagram.
 - **Mídias órfãs:** remove arquivos sem pauta ou asset apontando para eles depois de `MEDIA_ORPHAN_DAYS` dias (padrão: 7).
 - **Manual:** na aba **Métricas**, use **Verificar e limpar agora**; a API também expõe `GET /api/maintenance` e `POST /api/maintenance/cleanup`.
 - **Desligar:** `MEDIA_CLEANUP_ENABLED=false`.
@@ -238,8 +259,9 @@ server/relevance.mjs    pontuação de afinidade das manchetes
 server/repository.mjs   acesso ao Neon
 server/migrate.mjs      migrações incrementais
 server/studio.mjs       geração de copy, roteiro, curiosidades e comparativos
-server/media.mjs        upload e leitura de imagens no Neon e vídeos no R2
-server/storage.mjs      cliente S3 do Cloudflare R2
+server/media.mjs        upload e leitura de imagens no Neon e vídeos no Supabase/R2
+server/storage.mjs      clientes do Supabase Storage e do Cloudflare R2
+scripts/setup-supabase-storage.mjs  cria o bucket público de vídeos no Supabase
 server/maintenance.mjs  limpeza diária de vídeos publicados e órfãos
 server/settings.mjs     configurações editáveis do Instagram (token mascarado)
 server/instagram.mjs    Graph API, carrossel e publicação

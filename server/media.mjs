@@ -2,20 +2,33 @@ import { randomUUID } from 'node:crypto';
 import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured, sql } from './db.mjs';
 import { ensureSchema } from './migrate.mjs';
-import { deleteFromR2, r2Configured, uploadToR2 } from './storage.mjs';
+import {
+  deleteFromR2,
+  deleteFromSupabase,
+  r2Configured,
+  supabaseConfigured,
+  uploadToR2,
+  uploadToSupabase,
+} from './storage.mjs';
 
 // Imagens pequenas continuam no Neon (limite de 8 MB da Meta).
-// Vídeos vão para o R2 quando configurado; sem R2, caem no Neon com teto de 20 MB.
+// Vídeos vão para o R2 ou Supabase quando configurados; sem eles, caem no Neon com teto de 20 MB.
 const dbVideoLimitMb = 20;
-const configuredMaxMb = Number(process.env.MEDIA_MAX_MB ?? (r2Configured ? 100 : dbVideoLimitMb));
-export const mediaMaxMb = Number.isFinite(configuredMaxMb) && configuredMaxMb > 0 ? configuredMaxMb : (r2Configured ? 100 : dbVideoLimitMb);
+const supabaseVideoLimitMb = 50;
+const defaultVideoLimitMb = r2Configured ? 100 : supabaseConfigured ? supabaseVideoLimitMb : dbVideoLimitMb;
+const configuredMaxMb = Number(process.env.MEDIA_MAX_MB ?? defaultVideoLimitMb);
+export const mediaMaxMb = Number.isFinite(configuredMaxMb) && configuredMaxMb > 0 ? configuredMaxMb : defaultVideoLimitMb;
 export const imageMaxMb = Math.min(8, mediaMaxMb);
-export const videoMaxMb = r2Configured ? mediaMaxMb : Math.min(mediaMaxMb, dbVideoLimitMb);
+export const videoMaxMb = r2Configured
+  ? mediaMaxMb
+  : supabaseConfigured
+    ? Math.min(mediaMaxMb, supabaseVideoLimitMb)
+    : Math.min(mediaMaxMb, dbVideoLimitMb);
 export const imageMaxBytes = imageMaxMb * 1024 * 1024;
 export const mediaMaxBytes = mediaMaxMb * 1024 * 1024;
-export const videoStorage = r2Configured ? 'r2' : 'neon';
+export const videoStorage = r2Configured ? 'r2' : supabaseConfigured ? 'supabase' : 'neon';
 
-export const mediaPublishable = Boolean(publicBaseUrl) || r2Configured;
+export const mediaPublishable = Boolean(publicBaseUrl) || r2Configured || supabaseConfigured;
 
 const extensionByMime = {
   'image/jpeg': 'jpg',
@@ -46,7 +59,7 @@ export function mediaError(mimeType, byteSize) {
     const limitMb = Math.round((limit / (1024 * 1024)) * 10) / 10;
     return isImage
       ? `Imagem grande demais (máximo ${limitMb} MB).`
-      : `Vídeo grande demais (máximo ${limitMb} MB). Configure o Cloudflare R2 para enviar Reels maiores.`;
+      : `Vídeo grande demais (máximo ${limitMb} MB). Configure o Supabase Storage ou o Cloudflare R2 para enviar Reels maiores.`;
   }
   return null;
 }
@@ -110,8 +123,37 @@ export async function saveMedia({ buffer, mimeType, filename }) {
     };
   }
 
+  if (isVideo && supabaseConfigured) {
+    if (buffer.length > supabaseVideoLimitMb * 1024 * 1024) {
+      throw new Error(`Vídeo acima do limite de ${supabaseVideoLimitMb} MB do Supabase Storage.`);
+    }
+    const objectKey = `${id}.${extensionByMime[mimeType]}`;
+    const publicUrl = await uploadToSupabase({ key: objectKey, buffer, mimeType });
+    try {
+      await sql`
+        INSERT INTO media_files (id, filename, mime_type, byte_size, data, storage, object_key, public_url)
+        VALUES (${id}, ${safeName}, ${mimeType}, ${buffer.length}, NULL, 'supabase', ${objectKey}, ${publicUrl})
+      `;
+    } catch (error) {
+      // Se o banco falhar depois do upload, não deixe um objeto órfão no Supabase.
+      await deleteFromSupabase(objectKey).catch((cleanupError) => {
+        console.error(`[mídia] falha ao remover objeto órfão ${objectKey} do Supabase:`, cleanupError);
+      });
+      throw error;
+    }
+    return {
+      id,
+      filename: safeName,
+      mimeType,
+      byteSize: buffer.length,
+      path: mediaPath(id, mimeType),
+      publicUrl,
+      storage: 'supabase',
+    };
+  }
+
   if (isVideo && buffer.length > dbVideoLimitMb * 1024 * 1024) {
-    throw new Error('Vídeos acima de 20 MB exigem o Cloudflare R2 configurado.');
+    throw new Error('Vídeos acima de 20 MB exigem o Supabase Storage ou o Cloudflare R2 configurado.');
   }
 
   const base64 = buffer.toString('base64');
@@ -160,6 +202,8 @@ export async function deleteMedia(id) {
   if (!row) return false;
   if (row.storage === 'r2' && row.objectKey) {
     await deleteFromR2(row.objectKey);
+  } else if (row.storage === 'supabase' && row.objectKey) {
+    await deleteFromSupabase(row.objectKey);
   }
   const rows = await sql`DELETE FROM media_files WHERE id = ${id} RETURNING id`;
   return rows.length > 0;

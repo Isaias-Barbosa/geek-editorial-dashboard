@@ -195,7 +195,7 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
             <ul className="settings-status-list">
               <li><span>Banco de dados</span><strong className={health?.databaseConfigured ? 'connected' : 'disconnected'}>{health?.databaseConfigured ? 'conectado' : 'pendente'}</strong></li>
               <li><span>Instagram</span><strong className={configured ? 'connected' : 'disconnected'}>{configured ? 'conectado' : 'pendente'}</strong></li>
-              <li><span>Armazenamento de vídeo</span><strong>{health?.media.storage === 'r2' ? 'Cloudflare R2' : 'Neon'}</strong></li>
+              <li><span>Armazenamento de vídeo</span><strong>{health?.media.storage === 'r2' ? 'Cloudflare R2' : health?.media.storage === 'supabase' ? 'Supabase' : 'Neon'}</strong></li>
               <li><span>Limite de imagem</span><strong>{health?.media.imageMaxUploadMb ?? 8} MB</strong></li>
               <li><span>Limite de vídeo</span><strong>{health?.media.videoMaxUploadMb ?? 20} MB</strong></li>
               <li><span>Limpeza automática</span><strong className={health?.maintenance.enabled ? 'connected' : ''}>{health?.maintenance.enabled ? `${health.maintenance.afterHours}h após publicar` : 'desligada'}</strong></li>

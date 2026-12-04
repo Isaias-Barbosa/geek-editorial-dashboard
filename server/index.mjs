@@ -45,7 +45,7 @@ import {
 } from './repository.mjs';
 import { findSource, sourceCategories, sources } from './sources.mjs';
 import { generateComparison, generateCuriosity, generateStudio } from './studio.mjs';
-import { r2Status } from './storage.mjs';
+import { r2Status, supabaseStatus } from './storage.mjs';
 
 const app = express();
 const validContentTypes = new Set(['carousel', 'reel', 'news', 'comparison', 'art']);
@@ -130,6 +130,7 @@ app.get('/api/health', async (_request, response) => {
       publicOrigin: publicBaseUrl || null,
       storage: videoStorage,
       r2: r2Status(),
+      supabase: supabaseStatus(),
     },
     maintenance: maintenanceConfig(),
     autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
@@ -551,8 +552,8 @@ app.get('/media/:file', async (request, response) => {
     const media = await loadMedia(match[1]);
     if (!media) return response.status(404).end();
 
-    // Vídeos ficam no R2; redireciona para a URL pública (a Meta segue o 302).
-    if (media.storage === 'r2' && media.publicUrl) {
+    // Vídeos ficam no R2 ou Supabase; redireciona para a URL pública (a Meta segue o 302).
+    if ((media.storage === 'r2' || media.storage === 'supabase') && media.publicUrl) {
       response.set('Cache-Control', 'public, max-age=3600');
       return response.redirect(302, media.publicUrl);
     }

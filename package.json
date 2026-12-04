@@ -13,6 +13,7 @@
     "start": "node server/index.mjs",
     "feeds:check": "node scripts/check-feeds.mjs",
     "radar:backfill": "node scripts/backfill-relevance.mjs",
+    "storage:setup": "node scripts/setup-supabase-storage.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

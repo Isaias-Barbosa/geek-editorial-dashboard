@@ -175,6 +175,11 @@ export type MediaHealth = {
     bucket: string | null;
     publicBaseUrlConfigured: boolean;
   };
+  supabase: {
+    configured: boolean;
+    bucket: string | null;
+    publicBaseUrlConfigured: boolean;
+  };
 };
 
 export type MaintenanceConfig = {
@@ -183,6 +188,7 @@ export type MaintenanceConfig = {
   orphanDays: number;
   intervalHours: number;
   r2Configured: boolean;
+  supabaseConfigured: boolean;
 };
 
 export type MaintenanceSummary = {
@@ -204,6 +210,8 @@ export type MaintenanceStatus = MaintenanceConfig & {
     totalBytes: number;
     r2Count: number;
     r2Bytes: number;
+    supabaseCount: number;
+    supabaseBytes: number;
     dbCount: number;
     dbBytes: number;
     pendingPublishedVideos: number;
