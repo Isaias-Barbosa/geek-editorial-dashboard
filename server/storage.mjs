@@ -85,9 +85,18 @@ export function supabasePublicUrl(key) {
 }
 
 export function supabaseStatus() {
+  const keyKind = supabaseServiceKey.startsWith('sb_secret_')
+    ? 'secret'
+    : supabaseServiceKey.startsWith('sb_publishable_')
+      ? 'publishable'
+      : supabaseServiceKey.split('.').length === 3
+        ? 'jwt'
+        : 'unknown';
   return {
     configured: supabaseConfigured,
     bucket: supabaseConfigured ? supabaseBucket : null,
+    // 'publishable' aqui explica erros de RLS: o upload exige a secret key.
+    keyKind,
     // O bucket precisa ser público para a Meta baixar o vídeo sem token.
     publicBaseUrlConfigured: supabaseConfigured,
   };
