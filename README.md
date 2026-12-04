@@ -142,8 +142,8 @@ Os bytes de imagem são servidos por este projeto em `GET /media/:id`. Vídeos n
 
 #### Configurar o Supabase Storage (grátis, sem cartão)
 
-1. Crie um projeto em [supabase.com](https://supabase.com) e abra **Project Settings → API**.
-2. Copie a **Project URL** e a **service_role key** (não use a anon key: ela não tem permissão de upload).
+1. Crie um projeto em [supabase.com](https://supabase.com) e abra **Project Settings → API Keys**.
+2. Copie a **Project URL** e a **secret key** (`sb_secret_...`, antiga `service_role`). Não use a publishable/anon key: ela começa com `sb_publishable_` e não tem permissão para criar bucket nem enviar arquivos.
 3. Preencha no `.env` (ou no Render):
 
 ```env

@@ -12,6 +12,14 @@ if (!url || !key) {
   process.exit(1);
 }
 
+if (key.startsWith('sb_publishable_')) {
+  console.error(
+    'A chave em SUPABASE_SERVICE_ROLE_KEY é a publishable key. Use a secret key do Supabase ' +
+      '(Project Settings → API Keys → secret / service_role), que pode criar buckets e enviar arquivos.',
+  );
+  process.exit(1);
+}
+
 const headers = {
   Authorization: `Bearer ${key}`,
   apikey: key,
@@ -23,11 +31,18 @@ async function readError(response) {
   return detail ? `: ${detail.slice(0, 240)}` : '.';
 }
 
-const existing = await fetch(`${url}/storage/v1/bucket/${encodeURIComponent(bucket)}`, { headers });
+// A API devolve 400 "Bucket not found" para bucket inexistente em algumas versões,
+// então listar os buckets é mais confiável do que consultar um bucket específico.
+const list = await fetch(`${url}/storage/v1/bucket`, { headers });
+if (!list.ok) {
+  console.error(`Não foi possível consultar os buckets (${list.status})${await readError(list)}`);
+  process.exit(1);
+}
+const buckets = await list.json().catch(() => []);
+const existing = Array.isArray(buckets) ? buckets.find((item) => item.id === bucket || item.name === bucket) : null;
 
-if (existing.ok) {
-  const info = await existing.json().catch(() => ({}));
-  if (info.public) {
+if (existing) {
+  if (existing.public) {
     console.log(`Bucket "${bucket}" já existe e é público. Nada a fazer.`);
     process.exit(0);
   }
@@ -43,11 +58,6 @@ if (existing.ok) {
   }
   console.log(`Bucket "${bucket}" agora é público. Os vídeos já podem ser baixados pela Meta.`);
   process.exit(0);
-}
-
-if (existing.status !== 404) {
-  console.error(`Não foi possível consultar o bucket (${existing.status})${await readError(existing)}`);
-  process.exit(1);
 }
 
 const created = await fetch(`${url}/storage/v1/bucket`, {
