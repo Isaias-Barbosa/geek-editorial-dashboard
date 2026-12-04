@@ -54,7 +54,8 @@ export async function uploadToR2({ key, buffer, mimeType }) {
     headers: {
       'Content-Type': mimeType,
       'Content-Length': String(buffer.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // Cache curto: se o vídeo for removido, a cópia pública não fica presa no CDN por meses.
+      'Cache-Control': 'public, max-age=3600',
     },
     body: buffer,
     signal: AbortSignal.timeout(60_000),
@@ -110,7 +111,7 @@ export async function uploadToSupabase({ key, buffer, mimeType }) {
       Authorization: `Bearer ${supabaseServiceKey}`,
       apikey: supabaseServiceKey,
       'Content-Type': mimeType,
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': 'public, max-age=3600',
       'x-upsert': 'false',
     },
     body: buffer,
