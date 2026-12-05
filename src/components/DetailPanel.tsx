@@ -9,6 +9,7 @@ type DetailPanelProps = {
   health: HealthStatus | null;
   onClose: () => void;
   onMove: (id: string, status: ContentStatus) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   onSave: (id: string, fields: ProductionFields) => Promise<void>;
   onSchedule: (id: string, scheduledAt: string, autoPublish: boolean) => Promise<void>;
   onGenerate: (id: string) => Promise<StudioResult>;
@@ -33,7 +34,7 @@ function toLocalInput(value?: string) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
+export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [description, setDescription] = useState(item?.description ?? '');
   const [headline, setHeadline] = useState(item?.headline ?? '');
@@ -230,6 +231,28 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
       setMessage(typed.code === 'not_configured'
         ? 'Instagram não conectado. Configure as variáveis no .env para publicar pelo painel.'
         : typed.message || 'Não foi possível publicar.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (!item || isPublished) return;
+    const label = item.headline || item.title;
+    const confirmed = window.confirm(
+      `Excluir a pauta “${label}”?\n\nEssa ação não pode ser desfeita.`,
+    );
+    if (!confirmed) return;
+    setBusy('delete');
+    setMessage('Excluindo pauta…');
+    try {
+      await onDelete(item.id);
+      onClose();
+    } catch (error) {
+      const typed = error as Error & { code?: string };
+      setMessage(typed.code === 'published'
+        ? 'Pautas publicadas não podem ser excluídas.'
+        : typed.message || 'Não foi possível excluir a pauta.');
     } finally {
       setBusy(null);
     }
@@ -539,6 +562,11 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
           {status === 'Agendado' ? <button className="secondary-button" onClick={() => setTab('agenda')} type="button">Reagendar</button> : null}
           {status === 'Falhou' ? <button className="secondary-button" disabled={busy === 'move'} onClick={() => move('Rascunho')} type="button">Voltar para rascunho</button> : null}
           {isPublished ? <span className="published-pill">Publicado ✓</span> : null}
+          {!isPublished ? (
+            <button className="danger-button" disabled={busy === 'delete'} onClick={handleDelete} type="button">
+              {busy === 'delete' ? 'Excluindo…' : 'Excluir pauta'}
+            </button>
+          ) : null}
           <button className="ghost-button" onClick={onClose} type="button">Fechar</button>
         </div>
       </div>

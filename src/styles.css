@@ -47,6 +47,13 @@ nav { display: grid; gap: 6px; }
 .flow-actions button { flex: 1 1 auto; }
 .ghost-button { border: 1px solid #3a3442; background: transparent; color: #b6b0be; border-radius: 9px; padding: 10px 12px; font-size: 11px; cursor: pointer; }
 .ghost-button:hover { color: #fff; border-color: #5c5268; }
+.ghost-button:disabled { opacity: .4; cursor: not-allowed; }
+.section-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.ghost-button.danger-ghost { color: #f3a293; border-color: #5a3b40; }
+.ghost-button.danger-ghost:hover:not(:disabled) { color: #ffd9d1; border-color: #a8534a; background: rgba(190, 70, 55, .12); }
+.danger-button { border: 1px solid #6d3a38; background: #2b1b1d; color: #ff9d8c; border-radius: 9px; padding: 10px 12px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.danger-button:hover:not(:disabled) { background: #3a2021; color: #ffc0b5; border-color: #9a4a43; }
+.danger-button:disabled { opacity: .5; cursor: not-allowed; }
 .published-pill { color: #8be0b9; background: #20392f; padding: 5px 8px; border-radius: 6px; font-size: 10px; font-weight: 700; }
 .studio-tabs { display: flex; gap: 3px; margin: 16px 0 14px; border-bottom: 1px solid #302c38; overflow-x: auto; }
 .studio-tabs button { border: 0; background: transparent; color: #938e9d; padding: 9px 10px; cursor: pointer; font-size: 11px; font-weight: 700; border-bottom: 2px solid transparent; white-space: nowrap; }

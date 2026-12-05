@@ -262,6 +262,18 @@ export async function publishContent(id: string) {
   });
 }
 
+export async function deleteContent(id: string) {
+  return request<{ ok: boolean; removed: number }>(`/api/content/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteUnpublishedContent() {
+  return request<{ removed: number }>('/api/content/unpublished', {
+    method: 'DELETE',
+  });
+}
+
 export async function loadStats() {
   const payload = await request<{ stats: Stats }>('/api/stats');
   return payload.stats;

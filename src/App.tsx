@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createContent,
   createFromRadar,
+  deleteContent as deleteContentApi,
+  deleteUnpublishedContent as deleteUnpublishedContentApi,
   generateStudio,
   loadContent,
   loadHealth,
@@ -57,6 +59,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [deletingUnpublished, setDeletingUnpublished] = useState(false);
 
   const refreshStats = useCallback(() => {
     loadStats().then(setStats).catch(() => {});
@@ -229,6 +232,44 @@ export default function App() {
     refreshStats();
   }
 
+  async function deleteItem(id: string) {
+    const target = items.find((item) => item.id === id);
+    if (!target) throw new Error('Pauta não encontrada.');
+    if (target.status === 'Publicado') throw new Error('Pautas publicadas não podem ser excluídas.');
+    await deleteContentApi(id);
+    setItems((currentItems) => currentItems.filter((item) => item.id !== id));
+    setSelectedItem((current) => (current?.id === id ? null : current));
+    setFeedback(`Pauta “${target.headline || target.title}” removida.`);
+    refreshStats();
+  }
+
+  async function deleteAllUnpublished() {
+    const targets = items.filter((item) => item.status !== 'Publicado');
+    if (!targets.length) {
+      setFeedback('Não há pautas não publicadas para remover.');
+      return;
+    }
+    const confirmed = window.confirm(
+      `Excluir ${targets.length} ${targets.length === 1 ? 'pauta não publicada' : 'pautas não publicadas'}?\n\n`
+      + 'Rascunhos, falhas, itens em revisão, aprovados e agendados serão removidos. '
+      + 'As pautas já publicadas serão mantidas.',
+    );
+    if (!confirmed) return;
+    setDeletingUnpublished(true);
+    setFeedback('Removendo pautas não publicadas…');
+    try {
+      const result = await deleteUnpublishedContentApi();
+      setItems((currentItems) => currentItems.filter((item) => item.status === 'Publicado'));
+      setSelectedItem((current) => (current && current.status !== 'Publicado' ? null : current));
+      setFeedback(`${result.removed} ${result.removed === 1 ? 'pauta removida' : 'pautas removidas'}. As publicadas foram mantidas.`);
+      refreshStats();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Não foi possível remover as pautas.');
+    } finally {
+      setDeletingUnpublished(false);
+    }
+  }
+
   async function handleSyncAll() {
     setSyncing(true);
     setFeedback('Atualizando todos os feeds…');
@@ -263,6 +304,7 @@ export default function App() {
   }
 
   const visibleItems = formatFilter === 'Todos' ? items : items.filter((item) => item.format === formatFilter);
+  const unpublishedCount = items.filter((item) => item.status !== 'Publicado').length;
 
   const nextScheduled = useMemo(() => {
     return [...items]
@@ -368,14 +410,25 @@ export default function App() {
                 <p className="eyebrow">{currentView === 'Pautas' ? 'TODAS AS PAUTAS' : 'SEU FLUXO'}</p>
                 <h2>{currentView === 'Pautas' ? 'Do rascunho ao publicado' : 'Da ideia ao post, com controle'}</h2>
               </div>
-              <select aria-label="Filtrar pautas por formato" className="format-filter" onChange={(event) => setFormatFilter(event.target.value as ContentFormat | 'Todos')} value={formatFilter}>
-                <option>Todos</option>
-                <option>Carrossel</option>
-                <option>Reel</option>
-                <option>Notícia</option>
-                <option>Comparativo</option>
-                <option>Arte</option>
-              </select>
+              <div className="section-tools">
+                <select aria-label="Filtrar pautas por formato" className="format-filter" onChange={(event) => setFormatFilter(event.target.value as ContentFormat | 'Todos')} value={formatFilter}>
+                  <option>Todos</option>
+                  <option>Carrossel</option>
+                  <option>Reel</option>
+                  <option>Notícia</option>
+                  <option>Comparativo</option>
+                  <option>Arte</option>
+                </select>
+                <button
+                  className="ghost-button danger-ghost"
+                  disabled={!unpublishedCount || deletingUnpublished}
+                  onClick={deleteAllUnpublished}
+                  title="Remove rascunhos, falhas, itens em revisão, aprovados e agendados. Publicados são mantidos."
+                  type="button"
+                >
+                  {deletingUnpublished ? 'Removendo…' : `Remover não publicadas${unpublishedCount ? ` (${unpublishedCount})` : ''}`}
+                </button>
+              </div>
             </div>
             <PipelineBoard items={visibleItems} onSelect={setSelectedItem} />
           </>
@@ -387,6 +440,7 @@ export default function App() {
         item={selectedItem}
         key={selectedItem?.id ?? 'empty'}
         onClose={() => setSelectedItem(null)}
+        onDelete={deleteItem}
         onGenerate={generateForItem}
         onMove={moveItem}
         onPublish={publishItem}

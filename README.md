@@ -70,6 +70,7 @@ Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem i
 - **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
 - **Armazenamento de vídeos no Supabase Storage ou Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
 - **Métricas internas** de produção por status, formato e categoria, além do status de armazenamento e limpeza.
+- **Exclusão segura de pautas**: remova uma pauta pelo painel de detalhe ou todas as não publicadas de uma vez; itens já publicados ficam protegidos.
 - **Modo IA opcional** via OpenRouter. Sem chave, o estúdio e os geradores usam modelos locais de rascunho.
 
 ## Fontes RSS incluídas
@@ -253,6 +254,14 @@ Na home, a aba **Comparativos** pede categoria, lado A e lado B. O resultado inc
 Sem `OPENROUTER_API_KEY`, o gerador usa seeds locais para pares populares (PlayStation 5 x Xbox Series X, Naruto x One Piece, Marvel x DC) e um modelo estrutural para qualquer outro par. Com a chave, o OpenRouter preenche os critérios com texto editorial; se a IA falhar, o painel cai no modelo local e avisa. A API é `POST /api/comparison` com `{ "category": "anime", "left": "...", "right": "..." }`.
 
 Nada é publicado automaticamente a partir do gerador: ele cria uma pauta em **Rascunho** para revisão humana.
+
+## Excluir pautas
+
+Cada pauta aberta no painel de detalhe tem o botão **Excluir pauta**, disponível em qualquer status exceto **Publicado**. No cabeçalho do fluxo, **Remover não publicadas** apaga de uma vez todos os rascunhos, falhas, itens em revisão, aprovados e agendados.
+
+- Pautas publicadas nunca são removidas: o painel mostra o selo **Publicado ✓** e o servidor responde `409` se alguém tentar excluir pela API.
+- A exclusão em lote usa `DELETE /api/content/unpublished` e a individual usa `DELETE /api/content/:contentId`; ambas confirmam a ação antes de apagar.
+- As origens vinculadas são removidas em cascata. Arquivos de mídia órfãos continuam sendo limpos pela manutenção diária descrita abaixo.
 
 ## Segurança editorial
 

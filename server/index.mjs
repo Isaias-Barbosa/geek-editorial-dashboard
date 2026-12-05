@@ -26,6 +26,8 @@ import { ensureSchema } from './migrate.mjs';
 import {
   createContentItem,
   attachSourceToContent,
+  deleteContentItem,
+  deleteUnpublishedContentItems,
   ensureSources,
   getContentItem,
   getSourceContext,
@@ -326,6 +328,37 @@ app.patch('/api/content/:contentId', async (request, response) => {
     response.json({ item });
   } catch {
     response.status(500).json({ error: 'Não foi possível salvar a pauta.' });
+  }
+});
+
+app.delete('/api/content/unpublished', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const removed = await deleteUnpublishedContentItems();
+    response.json({ removed });
+  } catch (error) {
+    console.error('[pauta] falha ao remover não publicadas:', error);
+    response.status(500).json({ error: 'Não foi possível remover as pautas.' });
+  }
+});
+
+app.delete('/api/content/:contentId', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    const existing = await getContentItem(request.params.contentId);
+    if (!existing) return response.status(404).json({ error: 'Pauta não encontrada.' });
+    if (existing.status === 'published') {
+      return response.status(409).json({
+        code: 'published',
+        error: 'Pautas publicadas não podem ser excluídas.',
+      });
+    }
+    const deleted = await deleteContentItem(existing.id);
+    if (!deleted) return response.status(409).json({ code: 'not-deleted', error: 'Não foi possível excluir esta pauta.' });
+    response.json({ ok: true, removed: 1 });
+  } catch (error) {
+    console.error('[pauta] falha ao excluir:', error);
+    response.status(500).json({ error: 'Não foi possível excluir a pauta.' });
   }
 });
 

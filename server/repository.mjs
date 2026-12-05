@@ -376,6 +376,26 @@ export async function updateContentItemStatus(id, status, scheduledAt, autoPubli
   return getContentItem(id);
 }
 
+export async function deleteContentItem(id) {
+  const database = requireDatabase();
+  const rows = await database`
+    DELETE FROM content_items
+    WHERE id = ${id} AND status <> 'published'
+    RETURNING id
+  `;
+  return rows.length > 0;
+}
+
+export async function deleteUnpublishedContentItems() {
+  const database = requireDatabase();
+  const rows = await database`
+    DELETE FROM content_items
+    WHERE status <> 'published'
+    RETURNING id
+  `;
+  return rows.length;
+}
+
 export async function updateContentSchedule(id, scheduledAt, autoPublish = false) {
   const database = requireDatabase();
   await database`
