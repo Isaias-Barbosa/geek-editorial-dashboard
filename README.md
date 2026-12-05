@@ -134,11 +134,18 @@ Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cr
 
 O editor usa **react-konva** (licença MIT) e abre em tela cheia pela aba **Arte** da pauta, por **Publicações manuais** ou por **Criação com IA**. Ele oferece:
 
-- formatos feed 4:5 (1080 × 1350), quadrado e story;
-- textos com fonte, tamanho, alinhamento, cor, rotação e opacidade;
-- retângulos, círculos, imagens enviadas ao painel e imagem de fundo;
-- camadas reordenáveis, duplicação, exclusão e desfazer/refazer;
+- formatos feed 4:5 (1080 × 1350), quadrado e story, com zoom e ajuste à tela;
+- textos com fontes variadas (Manrope, Space Grotesk, Bebas Neue, Playfair Display e DM Mono), tamanho, estilo, espaçamento entre letras, altura de linha, caixa alta, sublinhado/riscado, contorno, sombra e alinhamento;
+- retângulos, elipses, triângulos, losangos, estrelas, linhas, setas e anéis, com preenchimento, contorno, cantos arredondados, número de pontas e miolo ajustável;
+- imagens com encaixe cobrir/conter/esticar, cantos arredondados, espelhamento horizontal/vertical e imagem de fundo;
+- fundo sólido ou gradiente linear com ângulo ajustável;
+- modelos prontos de capa, split, lista e citação;
+- camadas com renomear, bloquear, ocultar, trazer à frente, enviar ao fundo e reordenar;
+- guias magnéticas, grade, alinhamento à página e campos numéricos de posição e tamanho;
+- atalhos de teclado: `Ctrl+Z`/`Ctrl+Shift+Z` (desfazer/refazer), `Ctrl+D` (duplicar), `Delete` (excluir), setas (mover) e `Ctrl+Enter` (salvar arte);
 - até 10 páginas, exportadas como PNG (ou JPG quando o PNG passa do limite) e enviadas automaticamente para o post.
+
+Os recursos foram inspirados em editores open-source com licença permissiva, especialmente o [Canvix](https://github.com/mir-ashiq/canvix) (MIT, React + Konva). A implementação continua própria, na mesma stack e sem adicionar dependências pesadas.
 
 O estado editável do canvas é salvo em `art_document` (`JSONB`) com limite de 10 páginas e 150 objetos por página. O arquivo final continua sendo servido por `/media/:id` e a lista `imageUrls` é a fonte usada pelo Instagram. Imagens externas sem CORS podem bloquear a exportação; nesse caso, envie o arquivo pelo próprio editor. O Canva oficial não é embutido porque a API/deep link não oferece um editor editável gratuito dentro de outro produto.
 

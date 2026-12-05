@@ -1,7 +1,23 @@
 export type ContentFormat = 'Carrossel' | 'Reel' | 'Notícia' | 'Comparativo' | 'Arte';
 export type ContentStatus = 'Rascunho' | 'Em revisão' | 'Aprovado' | 'Agendado' | 'Publicado' | 'Falhou';
 
-export type ArtObjectType = 'text' | 'rect' | 'ellipse' | 'image';
+export type ArtObjectType =
+  | 'text'
+  | 'rect'
+  | 'ellipse'
+  | 'image'
+  | 'triangle'
+  | 'diamond'
+  | 'star'
+  | 'line'
+  | 'arrow'
+  | 'ring';
+
+export type ArtGradient = {
+  from: string;
+  to: string;
+  angle: number;
+};
 
 export type ArtObject = {
   id: string;
@@ -13,16 +29,40 @@ export type ArtObject = {
   rotation: number;
   opacity: number;
   fill: string;
+  /** Nome amigável exibido na lista de camadas. */
+  name?: string;
+  /** Camada bloqueada: não pode ser arrastada no canvas. */
+  locked?: boolean;
+  /** Camada oculta: não é desenhada nem exportada. */
+  hidden?: boolean;
+  stroke?: string;
+  strokeWidth?: number;
   text?: string;
   fontSize?: number;
   fontFamily?: string;
   fontStyle?: 'normal' | 'bold' | 'italic' | 'bold italic';
   align?: 'left' | 'center' | 'right';
   lineHeight?: number;
+  letterSpacing?: number;
+  textCase?: 'none' | 'upper';
+  textDecoration?: '' | 'underline' | 'line-through';
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
   src?: string;
   cornerRadius?: number;
   radiusX?: number;
   radiusY?: number;
+  /** Estrela: quantidade de pontas. */
+  numPoints?: number;
+  /** Estrela ou anel: proporção do raio interno (0–1). */
+  innerRadiusRatio?: number;
+  /** Imagem: espelhamento horizontal/vertical. */
+  flipX?: boolean;
+  flipY?: boolean;
+  /** Imagem: como preencher a caixa. */
+  imageFit?: 'cover' | 'contain' | 'stretch';
 };
 
 export type ArtPage = {
@@ -30,6 +70,12 @@ export type ArtPage = {
   background: string;
   backgroundImage: string | null;
   objects: ArtObject[];
+  /** Fundo em gradiente linear (opcional). */
+  backgroundGradient?: ArtGradient | null;
+  /** Grade de alinhamento visível no editor. */
+  showGrid?: boolean;
+  /** Guias magnéticas ao arrastar elementos. */
+  snapEnabled?: boolean;
 };
 
 export type ArtDocument = {
