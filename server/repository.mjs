@@ -20,6 +20,7 @@ const contentProjection = sql`
   content_items.hashtags,
   content_items.script,
   content_items.art_prompt AS "artPrompt",
+  content_items.art_document AS "artDocument",
   content_items.image_url AS "imageUrl",
   content_items.image_urls AS "imageUrls",
   content_items.video_url AS "videoUrl",
@@ -265,12 +266,33 @@ function normalizeImageUrls(value) {
     .slice(0, 10);
 }
 
-export async function createContentItem({ title, contentType, brief, sourceItemId = null, imageUrls = [] }) {
+// Guarda só o estado editável do canvas (nunca imagens em base64).
+// O limite evita que um documento malformado estoure a coluna/JSON da API.
+function normalizeArtDocument(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (value.version !== 1 || !Array.isArray(value.pages)) return null;
+  const width = Number(value.width);
+  const height = Number(value.height);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 200 || height < 200) return null;
+  const pages = value.pages.slice(0, 10).map((page) => ({
+    id: String(page?.id ?? ''),
+    background: typeof page?.background === 'string' ? page.background : '#121016',
+    backgroundImage: typeof page?.backgroundImage === 'string' ? page.backgroundImage : null,
+    objects: Array.isArray(page?.objects)
+      ? page.objects.filter((object) => object && typeof object === 'object').slice(0, 150)
+      : [],
+  }));
+  const document = { version: 1, width: Math.round(width), height: Math.round(height), pages };
+  return JSON.stringify(document).length <= 600_000 ? document : null;
+}
+
+export async function createContentItem({ title, contentType, brief, sourceItemId = null, imageUrls = [], artDocument = null }) {
   const database = requireDatabase();
   const images = normalizeImageUrls(imageUrls);
+  const art = normalizeArtDocument(artDocument);
   const [created] = await database`
-    INSERT INTO content_items (title, content_type, brief, image_url, image_urls)
-    VALUES (${title}, ${contentType}, ${brief}, ${images[0] ?? null}, ${JSON.stringify(images)}::jsonb)
+    INSERT INTO content_items (title, content_type, brief, image_url, image_urls, art_document)
+    VALUES (${title}, ${contentType}, ${brief}, ${images[0] ?? null}, ${JSON.stringify(images)}::jsonb, ${art ? JSON.stringify(art) : null}::jsonb)
     RETURNING id
   `;
   if (sourceItemId) {
@@ -307,12 +329,16 @@ export async function updateContentItemDetails(id, fields) {
     hashtags = null,
     script = null,
     artPrompt = null,
+    artDocument = null,
     imageUrl = null,
     imageUrls = null,
     videoUrl = null,
     generationProvider = null,
   } = fields;
   const images = Array.isArray(imageUrls) ? normalizeImageUrls(imageUrls) : null;
+  const hasImages = images !== null;
+  const nextImageUrl = hasImages ? (images[0] ?? null) : imageUrl;
+  const art = normalizeArtDocument(artDocument);
 
   await database`
     UPDATE content_items
@@ -323,8 +349,9 @@ export async function updateContentItemDetails(id, fields) {
         hashtags = COALESCE(${hashtags}, hashtags),
         script = COALESCE(${script}, script),
         art_prompt = COALESCE(${artPrompt}, art_prompt),
-        image_url = COALESCE(${imageUrl}, image_url),
-        image_urls = COALESCE(${images ? JSON.stringify(images) : null}::jsonb, image_urls),
+        art_document = COALESCE(${art ? JSON.stringify(art) : null}::jsonb, art_document),
+        image_url = CASE WHEN ${hasImages} THEN ${nextImageUrl} ELSE COALESCE(${imageUrl}, image_url) END,
+        image_urls = CASE WHEN ${hasImages} THEN ${JSON.stringify(images ?? [])}::jsonb ELSE image_urls END,
         video_url = COALESCE(${videoUrl}, video_url),
         generation_provider = COALESCE(${generationProvider}, generation_provider),
         updated_at = NOW()

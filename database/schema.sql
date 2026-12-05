@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS content_items (
   hashtags TEXT,
   script TEXT,
   art_prompt TEXT,
+  art_document JSONB,
   image_url TEXT,
   image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
   video_url TEXT,

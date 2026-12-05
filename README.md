@@ -59,6 +59,7 @@ Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem i
 - **Fila de manchetes** com filtros por categoria/fonte, imagem, resumo, link original e botão de arquivar.
 - **Filtro de afinidade** que esconde por padrão assuntos fora do nicho (carros, imóveis, finanças, política, esportes), com opção de revelar todos.
 - **Criação de pauta com origem vinculada**: a manchete vira pauta sem perder a fonte.
+- **Editor de arte embutido**: monte capas e carrosséis com texto, formas, imagens e até 10 páginas. O documento editável fica salvo no Neon e o PNG/JPG final entra no post.
 - **Publicações manuais em lote**: página dedicada para escrever vários posts, montar carrosséis e deixar todos agendados de uma vez.
 - **Criação com IA em página própria**: tema + ângulo geram manchete, legenda, hashtags, roteiro e prompt de arte; o resultado é editável e pode ser agendado na hora.
 - **Estúdio de conteúdo** que gera manchete, legenda, hashtags, roteiro de Reel de 30s e prompt de capa.
@@ -121,11 +122,24 @@ Requisitos da Meta:
 
 O campo legado `image_url` continua existindo, e a lista fica em `image_urls` (`JSONB`). Na aba **Arte** do estúdio, ou nas páginas de publicação manual/IA, você pode:
 
+- abrir o **editor de arte** e montar as páginas dentro do painel;
 - colar URLs públicas HTTPS;
 - enviar várias imagens do computador;
 - remover e reordenar a lista até 10 imagens.
 
 Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cria um contêiner filho `IMAGE` para cada slide e um contêiner pai `CAROUSEL` com `children` e a legenda apenas no pai. O limite do Instagram é de 10 imagens por carrossel; o painel valida isso antes de chamar a Meta.
+
+### Editor de arte
+
+O editor usa **react-konva** (licença MIT) e abre em tela cheia pela aba **Arte** da pauta, por **Publicações manuais** ou por **Criação com IA**. Ele oferece:
+
+- formatos feed 4:5 (1080 × 1350), quadrado e story;
+- textos com fonte, tamanho, alinhamento, cor, rotação e opacidade;
+- retângulos, círculos, imagens enviadas ao painel e imagem de fundo;
+- camadas reordenáveis, duplicação, exclusão e desfazer/refazer;
+- até 10 páginas, exportadas como PNG (ou JPG quando o PNG passa do limite) e enviadas automaticamente para o post.
+
+O estado editável do canvas é salvo em `art_document` (`JSONB`) com limite de 10 páginas e 150 objetos por página. O arquivo final continua sendo servido por `/media/:id` e a lista `imageUrls` é a fonte usada pelo Instagram. Imagens externas sem CORS podem bloquear a exportação; nesse caso, envie o arquivo pelo próprio editor. O Canva oficial não é embutido porque a API/deep link não oferece um editor editável gratuito dentro de outro produto.
 
 ### Armazenamento de mídia: Neon + Supabase ou R2
 
@@ -205,13 +219,13 @@ A fila de publicação só envia pautas com status **Agendado**, com **publicar 
 
 ### Publicações manuais
 
-A página **Publicações manuais** é um construtor de lote. Para cada post, informe título interno, formato, briefing, legenda, hashtags, imagens do carrossel (ou vídeo do Reel), data/hora e se a publicação é automática. Clique em **Adicionar à fila** para montar vários posts e depois em **Criar e agendar** para salvar todos de uma vez.
+A página **Publicações manuais** é um construtor de lote. Para cada post, informe título interno, formato, briefing, legenda, hashtags, imagens do carrossel (ou vídeo do Reel), data/hora e se a publicação é automática. O botão **Abrir editor de arte** monta o carrossel dentro do painel sem sair da página. Clique em **Adicionar à fila** para montar vários posts e depois em **Criar e agendar** para salvar todos de uma vez.
 
 O lote é local até você salvar; nada é publicado no Instagram sem revisão e sem a opção de automação marcada. Depois de salvar, cada pauta fica com status **Agendado** e pode ser aberta no estúdio para ajustar mídia, copy ou horário.
 
 ### Criação com IA
 
-A página **Criação com IA** recebe um tema, um ângulo opcional e o formato. A API `POST /api/ai/generate` monta manchete, legenda, hashtags, roteiro de Reel e prompt de arte usando o OpenRouter quando configurado, com fallback para o modelo local. O rascunho fica editável na própria página; depois você adiciona imagens, escolhe o horário e cria a pauta agendada.
+A página **Criação com IA** recebe um tema, um ângulo opcional e o formato. A API `POST /api/ai/generate` monta manchete, legenda, hashtags, roteiro de Reel e prompt de arte usando o OpenRouter quando configurado, com fallback para o modelo local. O rascunho fica editável na própria página; você pode abrir o **editor de arte** com a manchete preenchida, escolher o horário e criar a pauta agendada.
 
 A IA não publica sozinha: ela só gera uma sugestão. A revisão de fatos, direitos de imagem e tom continua obrigatória.
 
@@ -265,7 +279,7 @@ scripts/setup-supabase-storage.mjs  cria o bucket público de vídeos no Supabas
 server/maintenance.mjs  limpeza diária de vídeos publicados e órfãos
 server/settings.mjs     configurações editáveis do Instagram (token mascarado)
 server/instagram.mjs    Graph API, carrossel e publicação
-src/components          radar, calendário, estúdio, publicações manuais, IA, configurações e métricas
+src/components          radar, calendário, estúdio, publicações manuais, IA, editor de arte, configurações e métricas
 database/schema.sql     instalação limpa do banco
 scripts/check-feeds.mjs diagnóstico dos feeds
 scripts/backfill-relevance.mjs recalcula a afinidade das manchetes antigas

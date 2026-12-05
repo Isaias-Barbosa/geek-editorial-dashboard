@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { uploadMedia } from '../api';
-import type { ContentItem, ContentStatus, HealthStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
+import { ArtEditor } from './ArtEditor';
+import type { ArtDocument, ContentItem, ContentStatus, HealthStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
   item: ContentItem | null;
@@ -46,6 +47,8 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
     return item?.imageUrl ? [item.imageUrl] : [];
   });
   const [imageDraft, setImageDraft] = useState('');
+  const [artDocument, setArtDocument] = useState<ArtDocument | undefined>(item?.artDocument);
+  const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [videoUrl, setVideoUrl] = useState(item?.videoUrl ?? '');
   const [provider, setProvider] = useState(item?.generationProvider ?? '');
   const [scheduledInput, setScheduledInput] = useState(toLocalInput(item?.scheduledAtIso));
@@ -80,6 +83,7 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
       hashtags,
       script,
       artPrompt,
+      artDocument,
       imageUrl: imageUrls[0] ?? '',
       imageUrls,
       videoUrl,
@@ -375,6 +379,17 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
             <textarea className="editor-textarea" id="studio-art" onChange={(event) => setArtPrompt(event.target.value)} rows={10} value={artPrompt} />
             <button className="text-button" onClick={() => copy('prompt', artPrompt)} type="button">{copied === 'prompt' ? 'Copiado' : 'Copiar prompt'}</button>
 
+            <div className="art-entry-card">
+              <div>
+                <p className="eyebrow">EDITOR VISUAL</p>
+                <strong>Monte a arte dentro do painel</strong>
+                <p>Textos, formas, imagens e várias páginas. O editor exporta PNG/JPG e já envia os slides para este post.</p>
+              </div>
+              <button className="primary-button full-width" onClick={() => setArtEditorOpen(true)} type="button">
+                {artDocument ? 'Continuar editando a arte' : 'Abrir editor de arte'}
+              </button>
+            </div>
+
             <label className="editor-label" htmlFor="studio-image">Imagens do post (carrossel)</label>
             <div className="inline-field">
               <input
@@ -527,6 +542,29 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onSave, 
           <button className="ghost-button" onClick={onClose} type="button">Fechar</button>
         </div>
       </div>
+
+      {artEditorOpen ? (
+        <ArtEditor
+          caption={caption}
+          hashtags={hashtags}
+          headline={headline || title}
+          initialDocument={artDocument}
+          initialImageUrls={imageUrls}
+          onApply={async ({ imageUrls: nextImages, document }) => {
+            setImageUrls(nextImages);
+            setArtDocument(document);
+            await onSave(item.id, {
+              ...fields(),
+              imageUrl: nextImages[0] ?? '',
+              imageUrls: nextImages,
+              artDocument: document,
+            });
+            setMessage(`${nextImages.length} ${nextImages.length === 1 ? 'arte salva' : 'artes salvas'} no post.`);
+            setArtEditorOpen(false);
+          }}
+          onClose={() => setArtEditorOpen(false)}
+        />
+      ) : null}
     </aside>
   );
 }

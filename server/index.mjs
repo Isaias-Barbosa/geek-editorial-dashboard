@@ -249,6 +249,7 @@ app.post('/api/content', async (request, response) => {
   const images = Array.isArray(body.imageUrls)
     ? body.imageUrls.map((value) => String(value ?? '').trim()).filter(Boolean).slice(0, 10)
     : [];
+  const artDocument = body.artDocument && typeof body.artDocument === 'object' ? body.artDocument : null;
 
   try {
     let item = await createContentItem({
@@ -257,10 +258,11 @@ app.post('/api/content', async (request, response) => {
       brief: brief.trim(),
       sourceItemId: typeof sourceItemId === 'string' ? sourceItemId : null,
       imageUrls: images,
+      artDocument,
     });
 
     const hasDetails = ['headline', 'caption', 'hashtags', 'script', 'artPrompt', 'videoUrl'].some((key) => typeof body[key] === 'string');
-    if (hasDetails || images.length) {
+    if (hasDetails || images.length || artDocument) {
       item = await updateContentItemDetails(item.id, {
         title: item.title,
         brief: item.brief,
@@ -269,6 +271,7 @@ app.post('/api/content', async (request, response) => {
         hashtags: text('hashtags'),
         script: text('script'),
         artPrompt: text('artPrompt'),
+        artDocument,
         imageUrl: images[0] ?? null,
         imageUrls: images.length ? images : null,
         videoUrl: text('videoUrl'),
@@ -301,6 +304,10 @@ app.patch('/api/content/:contentId', async (request, response) => {
     const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : existing.title;
     const brief = typeof body.brief === 'string' && body.brief.trim() ? body.brief.trim() : existing.brief;
     const optionalText = (key) => (typeof body[key] === 'string' ? body[key] : null);
+    const imageUrls = Array.isArray(body.imageUrls)
+      ? body.imageUrls.map((value) => String(value ?? '').trim()).filter(Boolean).slice(0, 10)
+      : null;
+    const artDocument = body.artDocument && typeof body.artDocument === 'object' ? body.artDocument : null;
 
     const item = await updateContentItemDetails(existing.id, {
       title,
@@ -310,7 +317,9 @@ app.patch('/api/content/:contentId', async (request, response) => {
       hashtags: optionalText('hashtags'),
       script: optionalText('script'),
       artPrompt: optionalText('artPrompt'),
+      artDocument,
       imageUrl: optionalText('imageUrl'),
+      imageUrls,
       videoUrl: optionalText('videoUrl'),
       generationProvider: optionalText('generationProvider'),
     });

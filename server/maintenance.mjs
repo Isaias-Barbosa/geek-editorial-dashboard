@@ -51,6 +51,7 @@ async function countReferences(mediaId, mediaUrl, contentId) {
            OR c.video_url = ${mediaUrl}
            OR position(${mediaId}::text in COALESCE(c.image_url, '')) > 0
            OR position(${mediaId}::text in COALESCE(c.video_url, '')) > 0
+           OR position(${mediaId}::text in COALESCE(c.image_urls::text, '')) > 0
          ))
       +
       (SELECT COUNT(*)::int
@@ -132,6 +133,7 @@ async function cleanupOrphanMedia() {
           OR c.video_url = m.public_url
           OR position(m.id::text in COALESCE(c.image_url, '')) > 0
           OR position(m.id::text in COALESCE(c.video_url, '')) > 0
+          OR position(m.id::text in COALESCE(c.image_urls::text, '')) > 0
       )
       AND NOT EXISTS (
         SELECT 1 FROM media_assets a

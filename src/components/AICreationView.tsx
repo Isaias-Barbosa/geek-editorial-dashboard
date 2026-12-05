@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { generateAiContent, uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
-import type { ContentFormat, ContentItem, StudioResult } from '../types';
+import { ArtEditor } from './ArtEditor';
+import type { ArtDocument, ContentFormat, ContentItem, StudioResult } from '../types';
 
 type AICreationViewProps = {
   items: ContentItem[];
@@ -48,6 +49,8 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
   const [artPrompt, setArtPrompt] = useState('');
   const [provider, setProvider] = useState('');
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [artDocument, setArtDocument] = useState<ArtDocument | undefined>(undefined);
+  const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [scheduledAt, setScheduledAt] = useState(defaultSchedule);
@@ -156,6 +159,7 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
         script,
         artPrompt,
         imageUrls: format === 'Reel' ? [] : imageUrls,
+        artDocument: format === 'Reel' ? undefined : artDocument,
         videoUrl: format === 'Reel' ? videoUrl.trim() : undefined,
         generationProvider: provider,
         scheduledAt: date.toISOString(),
@@ -172,6 +176,7 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
       setArtPrompt('');
       setProvider('');
       setImageUrls([]);
+      setArtDocument(undefined);
       setVideoUrl('');
       onSelect(item);
     } catch (error) {
@@ -310,6 +315,17 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
                 </label>
               ) : (
                 <>
+                  <div className="art-entry-card">
+                    <div>
+                      <p className="eyebrow">EDITOR VISUAL</p>
+                      <strong>Transforme o rascunho em arte</strong>
+                      <p>O editor abre com a manchete e a legenda preenchidas. Ajuste textos, formas e imagens e salve o carrossel.</p>
+                    </div>
+                    <button className="primary-button full-width" onClick={() => setArtEditorOpen(true)} type="button">
+                      {artDocument ? 'Continuar editando a arte' : 'Abrir editor de arte'}
+                    </button>
+                  </div>
+
                   <div className="field">
                     <span>Imagens do carrossel</span>
                     <div className="inline-field">
@@ -417,6 +433,23 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
           </div>
         </div>
       </div>
+
+      {artEditorOpen ? (
+        <ArtEditor
+          caption={caption}
+          hashtags={hashtags}
+          headline={headline}
+          initialDocument={artDocument}
+          initialImageUrls={imageUrls}
+          onApply={async ({ imageUrls: nextImages, document }) => {
+            setImageUrls(nextImages);
+            setArtDocument(document);
+            setMessage(`${nextImages.length} ${nextImages.length === 1 ? 'arte pronta' : 'artes prontas'}. Revise e crie a pauta.`);
+            setArtEditorOpen(false);
+          }}
+          onClose={() => setArtEditorOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }

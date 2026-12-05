@@ -1,4 +1,5 @@
 import type {
+  ArtDocument,
   ComparisonResult,
   ContentFormat,
   ContentItem,
@@ -25,6 +26,7 @@ type ApiContentItem = {
   hashtags: string | null;
   script: string | null;
   artPrompt: string | null;
+  artDocument: ArtDocument | null;
   imageUrl: string | null;
   imageUrls: string[] | null;
   videoUrl: string | null;
@@ -102,6 +104,7 @@ export function toContentItem(item: ApiContentItem): ContentItem {
     hashtags: item.hashtags ?? undefined,
     script: item.script ?? undefined,
     artPrompt: item.artPrompt ?? undefined,
+    artDocument: item.artDocument ?? undefined,
     imageUrl: item.imageUrl ?? undefined,
     imageUrls: Array.isArray(item.imageUrls)
       ? item.imageUrls.filter(Boolean)
@@ -178,6 +181,7 @@ export type CreateContentInput = {
   hashtags?: string;
   script?: string;
   artPrompt?: string;
+  artDocument?: ArtDocument;
   imageUrls?: string[];
   videoUrl?: string;
   generationProvider?: string;
@@ -200,6 +204,7 @@ export async function createContent(input: CreateContentInput = {}) {
       hashtags: input.hashtags,
       script: input.script,
       artPrompt: input.artPrompt,
+      artDocument: input.artDocument,
       imageUrls: input.imageUrls,
       videoUrl: input.videoUrl,
       generationProvider: input.generationProvider,
@@ -321,7 +326,7 @@ export type UploadedMedia = {
   byteSize: number;
   path: string;
   url: string;
-  storage: 'r2' | 'db' | string;
+  storage: 'r2' | 'supabase' | 'db' | string;
   publicUrl?: string | null;
   publishable: boolean;
 };

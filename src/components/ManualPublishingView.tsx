@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
-import type { ContentFormat, ContentItem } from '../types';
+import { ArtEditor } from './ArtEditor';
+import type { ArtDocument, ContentFormat, ContentItem } from '../types';
 
 type ManualPublishingViewProps = {
   items: ContentItem[];
@@ -17,6 +18,7 @@ type QueueEntry = {
   hashtags: string;
   format: ContentFormat;
   imageUrls: string[];
+  artDocument?: ArtDocument;
   videoUrl: string;
   scheduledAt: string;
   autoPublish: boolean;
@@ -60,6 +62,8 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
   const [hashtags, setHashtags] = useState('');
   const [format, setFormat] = useState<ContentFormat>('Carrossel');
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [artDocument, setArtDocument] = useState<ArtDocument | undefined>(undefined);
+  const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [scheduledAt, setScheduledAt] = useState(defaultSchedule);
@@ -82,6 +86,7 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
     setCaption('');
     setHashtags('');
     setImageUrls([]);
+    setArtDocument(undefined);
     setImageDraft('');
     setVideoUrl('');
   }
@@ -144,6 +149,7 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
         hashtags: hashtags.trim(),
         format,
         imageUrls: format === 'Reel' ? [] : imageUrls,
+        artDocument: format === 'Reel' ? undefined : artDocument,
         videoUrl: format === 'Reel' ? videoUrl.trim() : '',
         scheduledAt,
         autoPublish,
@@ -170,6 +176,7 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
           caption: entry.caption,
           hashtags: entry.hashtags,
           imageUrls: entry.imageUrls,
+          artDocument: entry.artDocument,
           videoUrl: entry.videoUrl || undefined,
           scheduledAt: new Date(entry.scheduledAt).toISOString(),
           autoPublish: entry.autoPublish,
@@ -249,6 +256,17 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
             </label>
           ) : (
             <>
+              <div className="art-entry-card">
+                <div>
+                  <p className="eyebrow">EDITOR VISUAL</p>
+                  <strong>Monte as artes dentro do painel</strong>
+                  <p>Textos, formas, imagens e até 10 páginas. O editor exporta os slides e preenche o carrossel abaixo.</p>
+                </div>
+                <button className="primary-button full-width" onClick={() => setArtEditorOpen(true)} type="button">
+                  {artDocument ? 'Continuar editando a arte' : 'Abrir editor de arte'}
+                </button>
+              </div>
+
               <div className="field">
                 <span>Imagens do carrossel</span>
                 <div className="inline-field">
@@ -390,6 +408,23 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
           </div>
         </aside>
       </div>
+
+      {artEditorOpen ? (
+        <ArtEditor
+          caption={caption}
+          hashtags={hashtags}
+          headline={title}
+          initialDocument={artDocument}
+          initialImageUrls={imageUrls}
+          onApply={async ({ imageUrls: nextImages, document }) => {
+            setImageUrls(nextImages);
+            setArtDocument(document);
+            setMessage(`${nextImages.length} ${nextImages.length === 1 ? 'arte pronta' : 'artes prontas'} para entrar na fila.`);
+            setArtEditorOpen(false);
+          }}
+          onClose={() => setArtEditorOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }

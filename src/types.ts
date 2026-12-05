@@ -1,6 +1,49 @@
 export type ContentFormat = 'Carrossel' | 'Reel' | 'Notícia' | 'Comparativo' | 'Arte';
 export type ContentStatus = 'Rascunho' | 'Em revisão' | 'Aprovado' | 'Agendado' | 'Publicado' | 'Falhou';
 
+export type ArtObjectType = 'text' | 'rect' | 'ellipse' | 'image';
+
+export type ArtObject = {
+  id: string;
+  type: ArtObjectType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  fill: string;
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontStyle?: 'normal' | 'bold' | 'italic' | 'bold italic';
+  align?: 'left' | 'center' | 'right';
+  lineHeight?: number;
+  src?: string;
+  cornerRadius?: number;
+  radiusX?: number;
+  radiusY?: number;
+};
+
+export type ArtPage = {
+  id: string;
+  background: string;
+  backgroundImage: string | null;
+  objects: ArtObject[];
+};
+
+export type ArtDocument = {
+  version: 1;
+  width: number;
+  height: number;
+  pages: ArtPage[];
+};
+
+export type ArtResult = {
+  imageUrls: string[];
+  document: ArtDocument;
+};
+
 export type SourceRef = {
   title: string;
   url: string;
@@ -25,6 +68,7 @@ export type ContentItem = {
   hashtags?: string;
   script?: string;
   artPrompt?: string;
+  artDocument?: ArtDocument;
   imageUrl?: string;
   imageUrls?: string[];
   videoUrl?: string;
@@ -122,6 +166,7 @@ export type ProductionFields = {
   hashtags?: string;
   script?: string;
   artPrompt?: string;
+  artDocument?: ArtDocument;
   imageUrl?: string;
   imageUrls?: string[];
   videoUrl?: string;
