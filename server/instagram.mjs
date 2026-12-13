@@ -79,13 +79,26 @@ export async function verifyInstagram() {
   }
 
   const { userId, accessToken, graphVersion } = config;
-  const url = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(userId)}`
-    + `?fields=id,username,account_type,name,media_count&access_token=${encodeURIComponent(accessToken)}`;
+  const id = encodeURIComponent(userId);
+  const token = encodeURIComponent(accessToken);
+
+  async function graphGet(host, path) {
+    const response = await fetch(`https://${host}/${graphVersion}/${path}`, {
+      signal: AbortSignal.timeout(20_000),
+    });
+    return response.json().catch(() => ({}));
+  }
+
+  const standardFields = `${id}?fields=id,username,name,media_count&access_token=${token}`;
 
   let payload = {};
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    payload = await response.json().catch(() => ({}));
+    payload = await graphGet('graph.facebook.com', standardFields);
+    // Tokens do "Instagram API with Instagram Login" podem exigir o host próprio.
+    if (payload?.error && Number(payload.error.code) === 190) {
+      const fallback = await graphGet('graph.instagram.com', standardFields);
+      if (!fallback?.error) payload = fallback;
+    }
   } catch (error) {
     result.error = `Não foi possível falar com a Meta: ${error instanceof Error ? error.message : 'erro de rede'}.`;
     result.hints = ['Verifique a conexão do servidor com graph.facebook.com.'];
@@ -100,10 +113,22 @@ export async function verifyInstagram() {
 
   result.ok = true;
   result.username = payload.username ?? null;
-  result.accountType = payload.account_type ?? null;
   result.mediaCount = Number.isFinite(payload.media_count) ? payload.media_count : null;
 
-  if (result.accountType && !['BUSINESS', 'CREATOR', 'MEDIA_CREATOR'].includes(String(result.accountType).toUpperCase())) {
+  // `account_type` não existe em todas as versões/flavors da API: consulta opcional.
+  try {
+    const typePayload = await graphGet(
+      'graph.facebook.com',
+      `${id}?fields=account_type&access_token=${token}`,
+    );
+    if (!typePayload?.error && typePayload.account_type) {
+      result.accountType = String(typePayload.account_type);
+    }
+  } catch {
+    // Campo informativo: ausência não invalida a conexão.
+  }
+
+  if (result.accountType && !['BUSINESS', 'CREATOR', 'MEDIA_CREATOR'].includes(result.accountType.toUpperCase())) {
     result.ok = false;
     result.error = `A conta está como ${result.accountType}; publicação pela Graph API exige conta comercial ou de criador.`;
     result.hints = ['Converta a conta para profissional no app do Instagram e tente de novo.'];

@@ -309,3 +309,20 @@ npm run build       # checagem TypeScript + build
 npm run feeds:check # testa todos os feeds RSS
 npm run radar:backfill # recalcula a afinidade das manchetes já salvas
 ```
+
+### `npm run preview` e os 404 em `/api`
+
+O comando `npm run preview` serve **só o build estático**. Se a API Express não estiver rodando em `http://localhost:3001`, todas as chamadas `/api/*` respondem `404` e o painel cai em modo manual, sem carregar pautas nem status do Instagram. O `vite.config.ts` já encaminha `/api` e `/media` do preview para a porta 3001, mas o servidor precisa estar ligado:
+
+```sh
+npm run server      # em um terminal
+npm run preview     # em outro; abre em http://localhost:4173
+```
+
+Para reproduzir a produção em um único endereço, use `npm run build && npm start` e abra `http://localhost:3001`.
+
+### Testar a conexão do Instagram
+
+O status `/api/instagram` só confirma que as variáveis existem. Para saber se a Meta realmente aceita o token, use o botão **Testar conexão** em Configurações ou a rota `GET /api/instagram/verify`. Ela consulta `GET /{ig-user-id}?fields=username,account_type,media_count` e a cota de publicação, devolvendo a conta, o tipo (comercial/criador) e a causa do erro em português: token expirado, ID errado, permissão faltando, app em modo de desenvolvimento ou limite de chamadas.
+
+O endpoint nunca devolve o token; ele só informa a origem (`environment` ou `database`).
