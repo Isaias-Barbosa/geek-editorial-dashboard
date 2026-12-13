@@ -515,6 +515,19 @@ code { background: #2a2633; padding: 1px 4px; border-radius: 4px; color: #ffb39f
 .settings-source-grid strong { display: block; font-size: 10px; margin-top: 3px; }
 .settings-warning { color: #ffb58f; background: #3a2b23; border: 1px solid #5a4033; border-radius: 8px; padding: 9px 10px; font-size: 10px; line-height: 1.45; }
 .settings-security { color: #8f8a98; font-size: 9px; line-height: 1.5; margin: 12px 0 0; }
+.settings-heading-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.settings-connection { margin-top: 12px; border: 1px solid #443b50; border-radius: 10px; background: #201e27; padding: 11px 12px; }
+.settings-connection.connected { border-color: #2f5d4a; background: linear-gradient(135deg, rgba(43, 91, 72, .2), #1c1b24); }
+.settings-connection.disconnected { border-color: #5a4033; background: #2b2321; }
+.settings-connection-heading { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin-bottom: 8px; }
+.settings-connection-heading strong { font-size: 11px; }
+.settings-connection-heading small { color: #9a95a2; font-size: 9px; }
+.settings-connection ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.settings-connection li { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: #aaa5b2; }
+.settings-connection li strong { color: #e6e2ec; font-size: 10px; }
+.settings-connection p { margin: 0; font-size: 10px; line-height: 1.45; color: #ffc7a8; }
+.settings-connection .settings-connection-hints { margin-top: 8px; display: grid; gap: 5px; }
+.settings-connection .settings-connection-hints li { display: list-item; list-style: disc; margin-left: 15px; color: #d8ccc4; line-height: 1.4; }
 .settings-side { display: grid; gap: 14px; align-content: start; }
 .settings-status-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .settings-status-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: #aaa5b2; border-bottom: 1px solid #29242f; padding-bottom: 7px; }

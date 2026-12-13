@@ -7,7 +7,7 @@ import express from 'express';
 import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
-import { instagramStatus, publishToInstagram, PublishError } from './instagram.mjs';
+import { instagramStatus, publishToInstagram, verifyInstagram, PublishError } from './instagram.mjs';
 import { getSettingsView, saveInstagramConfig } from './settings.mjs';
 import {
   absoluteMediaUrl,
@@ -509,6 +509,14 @@ app.get('/api/stats', async (_request, response) => {
 
 app.get('/api/instagram', async (_request, response) => {
   response.json({ instagram: await instagramStatus() });
+});
+
+app.get('/api/instagram/verify', async (_request, response) => {
+  try {
+    response.json({ connection: await verifyInstagram() });
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : 'Não foi possível testar a conexão.' });
+  }
 });
 
 app.get('/api/settings', async (_request, response) => {

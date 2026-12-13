@@ -22,6 +22,115 @@ export async function instagramStatus() {
   };
 }
 
+function verifyHintsFor(error) {
+  const code = Number(error?.code ?? 0);
+  const subcode = Number(error?.error_subcode ?? 0);
+  const message = String(error?.message ?? '').toLowerCase();
+
+  if (code === 190 || subcode === 460 || subcode === 463 || subcode === 465 || subcode === 467) {
+    return [
+      'O token expirou, foi revogado ou não pertence a este app.',
+      'Gere um token de longa duração no Meta for Developers e salve em Configurações.',
+    ];
+  }
+  if (code === 100 || code === 803) {
+    return [
+      'O ID da conta do Instagram não confere com o token (ou o objeto não existe).',
+      'Copie o ID numérico em Instagram Graph API → conta profissional, não o @usuario.',
+    ];
+  }
+  if (code === 10 || code === 200 || code === 294 || message.includes('permission')) {
+    return [
+      'O app não tem permissão para ler/publicar nesta conta.',
+      'Confirme as permissões instagram_basic e instagram_content_publish e coloque o app em modo Live.',
+    ];
+  }
+  if (code === 4 || code === 17 || code === 32 || code === 613) {
+    return ['Limite de chamadas da Meta atingido. Aguarde alguns minutos e teste de novo.'];
+  }
+  if (message.includes('application does not have permission')) {
+    return ['O app está em modo de desenvolvimento: adicione sua conta como testadora (Funções → Funções do app).'];
+  }
+  return ['Confira ID, token e versão da Graph API no Meta for Developers.'];
+}
+
+export async function verifyInstagram() {
+  const config = await getInstagramConfig();
+  const result = {
+    checkedAt: new Date().toISOString(),
+    configured: Boolean(config.userId && config.accessToken),
+    ok: false,
+    graphVersion: config.graphVersion,
+    userId: config.userId || null,
+    userIdSource: config.userIdSource,
+    tokenSource: config.tokenSource,
+    username: null,
+    accountType: null,
+    mediaCount: null,
+    publishing: null,
+    error: null,
+    hints: [],
+  };
+
+  if (!result.configured) {
+    result.error = 'ID ou token do Instagram ausente no servidor.';
+    result.hints = ['Preencha o ID e o token em Configurações ou nas variáveis de ambiente.'];
+    return result;
+  }
+
+  const { userId, accessToken, graphVersion } = config;
+  const url = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(userId)}`
+    + `?fields=id,username,account_type,name,media_count&access_token=${encodeURIComponent(accessToken)}`;
+
+  let payload = {};
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    payload = await response.json().catch(() => ({}));
+  } catch (error) {
+    result.error = `Não foi possível falar com a Meta: ${error instanceof Error ? error.message : 'erro de rede'}.`;
+    result.hints = ['Verifique a conexão do servidor com graph.facebook.com.'];
+    return result;
+  }
+
+  if (payload.error) {
+    result.error = payload.error.message ?? 'A Meta recusou a verificação.';
+    result.hints = verifyHintsFor(payload.error);
+    return result;
+  }
+
+  result.ok = true;
+  result.username = payload.username ?? null;
+  result.accountType = payload.account_type ?? null;
+  result.mediaCount = Number.isFinite(payload.media_count) ? payload.media_count : null;
+
+  if (result.accountType && !['BUSINESS', 'CREATOR', 'MEDIA_CREATOR'].includes(String(result.accountType).toUpperCase())) {
+    result.ok = false;
+    result.error = `A conta está como ${result.accountType}; publicação pela Graph API exige conta comercial ou de criador.`;
+    result.hints = ['Converta a conta para profissional no app do Instagram e tente de novo.'];
+    return result;
+  }
+
+  try {
+    const quotaResponse = await fetch(
+      `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(userId)}/content_publishing_limit`
+      + `?fields=config,quota_usage&access_token=${encodeURIComponent(accessToken)}`,
+      { signal: AbortSignal.timeout(20_000) },
+    );
+    const quotaPayload = await quotaResponse.json().catch(() => ({}));
+    if (!quotaPayload.error && Array.isArray(quotaPayload.data) && quotaPayload.data[0]) {
+      const entry = quotaPayload.data[0];
+      result.publishing = {
+        used: Number(entry.quota_usage ?? 0),
+        quota: Number(entry.config?.quota_total ?? 0),
+      };
+    }
+  } catch {
+    // A cota é informativa: se falhar, a verificação principal continua válida.
+  }
+
+  return result;
+}
+
 function absoluteMediaUrl(value) {
   if (!value) return null;
   if (/^https:\/\//i.test(value)) return value;

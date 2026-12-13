@@ -193,6 +193,22 @@ export type InstagramStatus = {
   tokenSource?: 'database' | 'environment' | 'none';
 };
 
+export type InstagramConnection = {
+  checkedAt: string;
+  configured: boolean;
+  ok: boolean;
+  graphVersion: string;
+  userId: string | null;
+  userIdSource: 'database' | 'environment' | 'none';
+  tokenSource: 'database' | 'environment' | 'none';
+  username: string | null;
+  accountType: string | null;
+  mediaCount: number | null;
+  publishing: { used: number; quota: number } | null;
+  error: string | null;
+  hints: string[];
+};
+
 export type Settings = {
   instagramUserId: string;
   instagramAccessTokenMasked: string;

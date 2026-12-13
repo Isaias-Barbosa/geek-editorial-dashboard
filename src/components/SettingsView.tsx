@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { HealthStatus, InstagramStatus, Settings } from '../types';
+import { verifyInstagram } from '../api';
+import type { HealthStatus, InstagramConnection, InstagramStatus, Settings } from '../types';
 
 type SettingsViewProps = {
   settings: Settings | null;
@@ -53,6 +54,8 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
   const [graphVersion, setGraphVersion] = useState(settings?.instagramGraphVersion ?? 'v23.0');
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [connection, setConnection] = useState<InstagramConnection | null>(null);
   const [message, setMessage] = useState('Configure a conta que vai publicar. O token nunca volta em claro para o navegador.');
 
   useEffect(() => {
@@ -91,6 +94,23 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
     }
   }
 
+  async function handleTest() {
+    setTesting(true);
+    setMessage('Falando com a Graph API…');
+    try {
+      const result = await verifyInstagram();
+      setConnection(result);
+      setMessage(result.ok
+        ? `Conexão validada com @${result.username ?? result.userId}.`
+        : result.error ?? 'A Meta recusou a verificação.');
+    } catch (error) {
+      setConnection(null);
+      setMessage(error instanceof Error ? error.message : 'Não foi possível testar a conexão.');
+    } finally {
+      setTesting(false);
+    }
+  }
+
   const configured = settings?.instagramConfigured ?? instagram?.configured ?? false;
   const mediaOrigin = settings?.publicOrigin ?? health?.media.publicOrigin ?? null;
 
@@ -121,9 +141,14 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
               <p className="eyebrow">CONTA DE PUBLICAÇÃO</p>
               <h3>Dados do Instagram</h3>
             </div>
-            <button className="text-button" disabled={refreshing} onClick={handleRefresh} type="button">
-              {refreshing ? 'Atualizando…' : 'Atualizar status'}
-            </button>
+            <div className="settings-heading-actions">
+              <button className="text-button" disabled={testing} onClick={handleTest} type="button">
+                {testing ? 'Testando…' : 'Testar conexão'}
+              </button>
+              <button className="text-button" disabled={refreshing} onClick={handleRefresh} type="button">
+                {refreshing ? 'Atualizando…' : 'Atualizar status'}
+              </button>
+            </div>
           </div>
 
           <label className="field">
@@ -182,6 +207,34 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
           <button className="primary-button full-width" disabled={saving} onClick={handleSave} type="button">
             {saving ? 'Salvando…' : 'Salvar configurações'}
           </button>
+
+          {connection ? (
+            <div className={`settings-connection ${connection.ok ? 'connected' : 'disconnected'}`}>
+              <div className="settings-connection-heading">
+                <strong>{connection.ok ? 'Conexão validada na Meta' : 'A Meta recusou a conexão'}</strong>
+                <small>{new Date(connection.checkedAt).toLocaleString('pt-BR')}</small>
+              </div>
+              {connection.ok ? (
+                <ul>
+                  <li><span>Conta</span><strong>@{connection.username ?? connection.userId}</strong></li>
+                  <li><span>Tipo</span><strong>{connection.accountType ?? 'não informado'}</strong></li>
+                  <li><span>Publicações</span><strong>{connection.mediaCount ?? 0}</strong></li>
+                  {connection.publishing ? (
+                    <li><span>Cota 24 h</span><strong>{connection.publishing.used}/{connection.publishing.quota || 50}</strong></li>
+                  ) : null}
+                </ul>
+              ) : (
+                <>
+                  <p>{connection.error}</p>
+                  {connection.hints.length ? (
+                    <ul className="settings-connection-hints">
+                      {connection.hints.map((hint) => <li key={hint}>{hint}</li>)}
+                    </ul>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
 
           <p className="settings-security">
             <strong>Segurança:</strong> o GET de configurações devolve apenas o token mascarado. As chamadas de

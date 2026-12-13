@@ -5,6 +5,7 @@ import type {
   ContentItem,
   ContentStatus,
   HealthStatus,
+  InstagramConnection,
   InstagramStatus,
   MaintenanceStatus,
   NewsSource,
@@ -126,7 +127,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     payload = text ? JSON.parse(text) as T & { error?: string; code?: string } : null;
   } catch {
-    throw new Error('A central de fontes retornou uma resposta inválida. Reinicie o painel com npm run dev.');
+    throw new Error('O servidor da API não respondeu (veio HTML em vez de JSON). Use npm run dev, npm run preview com a API ligada, ou abra a URL do Render.');
   }
   if (!response.ok) {
     const error = new Error(payload?.error ?? 'Não foi possível concluir a operação.') as Error & { code?: string };
@@ -282,6 +283,11 @@ export async function loadStats() {
 export async function loadInstagramStatus() {
   const payload = await request<{ instagram: InstagramStatus }>('/api/instagram');
   return payload.instagram;
+}
+
+export async function verifyInstagram() {
+  const payload = await request<{ connection: InstagramConnection }>('/api/instagram/verify');
+  return payload.connection;
 }
 
 export async function loadSettings() {
