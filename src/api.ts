@@ -1,5 +1,6 @@
 import type {
   ArtDocument,
+  AutomationConfig,
   ComparisonResult,
   ContentFormat,
   ContentItem,
@@ -377,4 +378,30 @@ export async function generateComparison(input: { category?: string; left: strin
     body: JSON.stringify(input),
   });
   return payload.comparison;
+}
+
+export async function loadAutomation() {
+  const payload = await request<{ automation: AutomationConfig }>('/api/automation');
+  return payload.automation;
+}
+
+export async function saveAutomation(input: { enabled?: boolean; limit?: number; withAi?: boolean }) {
+  const payload = await request<{ automation: AutomationConfig }>('/api/automation', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload.automation;
+}
+
+export async function generateRadarDrafts(input: { limit?: number; withAi?: boolean } = {}) {
+  return request<{
+    created: ApiContentItem[];
+    errors: Array<{ title: string; message: string }>;
+    candidates: number;
+  }>('/api/automation/radar-drafts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
 }

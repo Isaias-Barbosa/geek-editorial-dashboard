@@ -33,6 +33,7 @@ async function applyMigrations() {
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS auto_publish BOOLEAN NOT NULL DEFAULT FALSE`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_error TEXT`;
+  await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS publish_claimed_at TIMESTAMPTZ`;
   await sql`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS generation_provider TEXT`;
 
   // Novos formatos (arte) e estados de publicação (publicado/falhou).

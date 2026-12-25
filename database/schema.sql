@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS content_items (
   published_at TIMESTAMPTZ,
   published_media_id TEXT,
   publish_error TEXT,
+  publish_claimed_at TIMESTAMPTZ,
   generation_provider TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -28,6 +28,7 @@ const contentProjection = sql`
   content_items.scheduled_at AS "scheduledAt",
   content_items.published_at AS "publishedAt",
   content_items.publish_error AS "publishError",
+  content_items.publish_claimed_at AS "publishClaimedAt",
   content_items.generation_provider AS "generationProvider",
   content_items.created_at AS "createdAt",
   content_items.updated_at AS "updatedAt",
@@ -370,6 +371,7 @@ export async function updateContentItemStatus(id, status, scheduledAt, autoPubli
         approved_at = CASE WHEN ${status} = 'approved' THEN NOW() ELSE approved_at END,
         published_at = CASE WHEN ${status} = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
         publish_error = CASE WHEN ${status} = 'failed' THEN publish_error ELSE NULL END,
+        publish_claimed_at = NULL,
         updated_at = NOW()
     WHERE id = ${id}
   `;
@@ -404,24 +406,65 @@ export async function updateContentSchedule(id, scheduledAt, autoPublish = false
         auto_publish = ${autoPublish},
         status = CASE WHEN status IN ('draft', 'review', 'approved') THEN 'scheduled' ELSE status END,
         approved_at = COALESCE(approved_at, NOW()),
+        publish_claimed_at = NULL,
         updated_at = NOW()
     WHERE id = ${id}
   `;
   return getContentItem(id);
 }
 
-export async function listDueScheduled(limit = 5) {
+// Reserva atomicamente a próxima pauta da fila antes de chamar a Graph API.
+// Sem essa reserva, dois ticks do intervalo (ou duas instâncias do serviço)
+// poderiam publicar o mesmo post duas vezes.
+export async function claimDuePublication(staleAfterMinutes = 10) {
   const database = requireDatabase();
-  return database`
-    SELECT ${contentProjection}
-    FROM content_items
-    WHERE content_items.status = 'scheduled'
-      AND content_items.auto_publish = TRUE
-      AND content_items.scheduled_at IS NOT NULL
-      AND content_items.scheduled_at <= NOW()
-    ORDER BY content_items.scheduled_at ASC
-    LIMIT ${limit}
+  const rows = await database`
+    WITH candidate AS (
+      SELECT id
+      FROM content_items
+      WHERE status = 'scheduled'
+        AND auto_publish = TRUE
+        AND scheduled_at IS NOT NULL
+        AND scheduled_at <= NOW()
+        AND (
+          publish_claimed_at IS NULL
+          OR publish_claimed_at < NOW() - (${staleAfterMinutes}::int * INTERVAL '1 minute')
+        )
+      ORDER BY scheduled_at ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    )
+    UPDATE content_items ci
+    SET publish_claimed_at = NOW(),
+        updated_at = NOW()
+    FROM candidate
+    WHERE ci.id = candidate.id
+    RETURNING ci.id
   `;
+  if (!rows.length) return null;
+  return getContentItem(rows[0].id);
+}
+
+export async function claimPublicationForManual(id, staleAfterMinutes = 3) {
+  const database = requireDatabase();
+  const rows = await database`
+    UPDATE content_items
+    SET publish_claimed_at = NOW(),
+        updated_at = NOW()
+    WHERE id = ${id}
+      AND status <> 'published'
+      AND (
+        publish_claimed_at IS NULL
+        OR publish_claimed_at < NOW() - (${staleAfterMinutes}::int * INTERVAL '1 minute')
+      )
+    RETURNING id
+  `;
+  return rows.length > 0;
+}
+
+export async function releasePublicationClaim(id) {
+  const database = requireDatabase();
+  await database`UPDATE content_items SET publish_claimed_at = NULL WHERE id = ${id}`;
 }
 
 export async function markPublishResult(id, { mediaId = null, error = null }) {
@@ -432,6 +475,7 @@ export async function markPublishResult(id, { mediaId = null, error = null }) {
         published_media_id = ${mediaId},
         published_at = CASE WHEN ${Boolean(error)} THEN published_at ELSE NOW() END,
         publish_error = ${error},
+        publish_claimed_at = NULL,
         updated_at = NOW()
     WHERE id = ${id}
   `;

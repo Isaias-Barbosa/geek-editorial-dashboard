@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import { uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
 import { ArtEditor } from './ArtEditor';
+import type { PublishingSuggestion } from '../suggestion';
 import type { ArtDocument, ContentFormat, ContentItem } from '../types';
 
 type ManualPublishingViewProps = {
   items: ContentItem[];
+  suggestion: PublishingSuggestion;
   onCreate: (input: CreateContentInput) => Promise<ContentItem>;
   onSelect: (item: ContentItem) => void;
 };
@@ -32,17 +34,6 @@ const formatOptions: Array<{ label: ContentFormat; api: CreateContentInput['cont
   { label: 'Arte', api: 'art' },
 ];
 
-function toLocalInput(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function defaultSchedule() {
-  const date = new Date(Date.now() + 86_400_000);
-  date.setHours(19, 30, 0, 0);
-  return toLocalInput(date);
-}
-
 function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'data inválida';
@@ -55,7 +46,7 @@ function formatDate(value: string) {
   }).format(date);
 }
 
-export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublishingViewProps) {
+export function ManualPublishingView({ items, suggestion, onCreate, onSelect }: ManualPublishingViewProps) {
   const [title, setTitle] = useState('');
   const [brief, setBrief] = useState('');
   const [caption, setCaption] = useState('');
@@ -66,7 +57,7 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
   const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
-  const [scheduledAt, setScheduledAt] = useState(defaultSchedule);
+  const [scheduledAt, setScheduledAt] = useState(() => suggestion.defaultSchedule());
   const [autoPublish, setAutoPublish] = useState(false);
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -155,8 +146,10 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
         autoPublish,
       },
     ]);
-    setMessage('Publicação adicionada à fila. Preencha a próxima ou salve o lote.');
+    const occupied = [...queue.map((entry) => entry.scheduledAt), scheduledAt];
+    setMessage('Publicação adicionada à fila. O próximo horário já foi sugerido sem conflito.');
     resetForm();
+    setScheduledAt(suggestion.defaultSchedule(occupied, queue.length + 1));
   }
 
   async function saveQueue() {
@@ -317,6 +310,15 @@ export function ManualPublishingView({ items, onCreate, onSelect }: ManualPublis
               </label>
             </>
           )}
+
+          <div className="schedule-suggestion compact">
+            <div>
+              <p className="eyebrow">HORÁRIO SUGERIDO</p>
+              <strong>{suggestion.bestLabel}</strong>
+              <small>{suggestion.reason}</small>
+            </div>
+            <button className="text-button" onClick={() => setScheduledAt(suggestion.defaultSchedule(queue.map((entry) => entry.scheduledAt)))} type="button">Aplicar</button>
+          </div>
 
           <div className="form-grid two">
             <label className="field">

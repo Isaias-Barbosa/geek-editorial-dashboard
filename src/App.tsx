@@ -4,7 +4,9 @@ import {
   createFromRadar,
   deleteContent as deleteContentApi,
   deleteUnpublishedContent as deleteUnpublishedContentApi,
+  generateRadarDrafts,
   generateStudio,
+  loadAutomation,
   loadContent,
   loadHealth,
   loadInstagramStatus,
@@ -13,6 +15,7 @@ import {
   loadStats,
   publishContent,
   runMaintenanceCleanup,
+  saveAutomation,
   saveSettings as saveSettingsApi,
   scheduleContent,
   syncAllSources,
@@ -33,7 +36,9 @@ import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
 import { StatsView } from './components/StatsView';
+import { getPublishingSuggestion } from './suggestion';
 import type {
+  AutomationConfig,
   ComparisonResult,
   ContentFormat,
   ContentItem,
@@ -59,6 +64,8 @@ export default function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [maintenance, setMaintenance] = useState<MaintenanceStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [automation, setAutomation] = useState<AutomationConfig | null>(null);
+  const [generatingDrafts, setGeneratingDrafts] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [deletingUnpublished, setDeletingUnpublished] = useState(false);
@@ -88,6 +95,9 @@ export default function App() {
     }).catch(() => {});
     loadSettings().then((loaded) => {
       if (isCurrent) setSettings(loaded);
+    }).catch(() => {});
+    loadAutomation().then((loaded) => {
+      if (isCurrent) setAutomation(loaded);
     }).catch(() => {});
     return () => { isCurrent = false; };
   }, []);
@@ -288,6 +298,37 @@ export default function App() {
     }
   }
 
+  async function handleGenerateRadarDrafts() {
+    setGeneratingDrafts(true);
+    setFeedback('Criando rascunhos a partir das melhores manchetes do radar…');
+    try {
+      const result = await generateRadarDrafts({
+        limit: automation?.limit ?? 2,
+        withAi: automation?.withAi ?? true,
+      });
+      if (result.created.length) {
+        const created = result.created.map((item) => toContentItem(item));
+        setItems((current) => [...created, ...current]);
+      }
+      setFeedback(result.created.length
+        ? `${result.created.length} ${result.created.length === 1 ? 'rascunho criado' : 'rascunhos criados'} para revisão. Nada foi agendado nem publicado.`
+        : 'Nenhuma manchete nova do radar disponível para criar rascunhos.');
+      refreshStats();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Não foi possível criar rascunhos do radar.');
+    } finally {
+      setGeneratingDrafts(false);
+    }
+  }
+
+  async function handleSaveAutomation(input: { enabled?: boolean; limit?: number; withAi?: boolean }) {
+    const saved = await saveAutomation(input);
+    setAutomation(saved);
+    setFeedback(saved.enabled
+      ? `Rascunhos automáticos ligados: até ${saved.limit} por dia, sempre em rascunho para revisão.`
+      : 'Rascunhos automáticos desligados.');
+  }
+
   async function handleCleanup() {
     setCleaning(true);
     setFeedback('Verificando vídeos publicados e mídias órfãs…');
@@ -309,6 +350,8 @@ export default function App() {
 
   const visibleItems = formatFilter === 'Todos' ? items : items.filter((item) => item.format === formatFilter);
   const unpublishedCount = items.filter((item) => item.status !== 'Publicado').length;
+
+  const suggestion = useMemo(() => getPublishingSuggestion(items), [items]);
 
   const nextScheduled = useMemo(() => {
     return [...items]
@@ -358,6 +401,7 @@ export default function App() {
     actions.push(
       { id: 'new', label: 'Nova pauta', hint: 'Criar rascunho', group: 'Ações', keywords: 'criar draft', run: () => { void createDraft(); } },
       { id: 'sync', label: 'Atualizar feeds', hint: 'Sincronizar radar', group: 'Ações', keywords: 'rss sync', run: () => { void handleSyncAll(); } },
+      { id: 'radar-drafts', label: 'Gerar rascunhos do radar', hint: 'Automação de criação', group: 'Ações', keywords: 'auto drafts ia', run: () => { void handleGenerateRadarDrafts(); } },
       { id: 'focus', label: focusMode ? 'Sair do modo foco' : 'Entrar no modo foco', hint: 'Ctrl+B', group: 'Ações', keywords: 'zen sidebar', run: () => setFocusMode((v) => !v) },
       { id: 'settings-instagram', label: 'Testar conexão do Instagram', hint: 'Abrir configurações', group: 'Ações', keywords: 'meta token', run: () => setCurrentView('Configurações') },
     );
@@ -421,6 +465,11 @@ export default function App() {
                 {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
               </button>
             ) : null}
+            {(currentView === 'Visão geral' || currentView === 'Pautas') ? (
+              <button className="ghost-button" disabled={generatingDrafts} onClick={handleGenerateRadarDrafts} type="button" title="Cria rascunhos para revisão, sem agendar nem publicar">
+                {generatingDrafts ? 'Criando…' : '✧ Rascunhos do radar'}
+              </button>
+            ) : null}
             {currentView !== 'Publicações manuais' && currentView !== 'Criação com IA' && currentView !== 'Configurações' ? (
               <button className="primary-button new-post" onClick={createDraft} type="button"><span>+</span> Nova pauta</button>
             ) : null}
@@ -442,15 +491,19 @@ export default function App() {
             stats={stats}
           />
         ) : currentView === 'Publicações manuais' ? (
-          <ManualPublishingView items={items} onCreate={createManualPublication} onSelect={setSelectedItem} />
+          <ManualPublishingView items={items} suggestion={suggestion} onCreate={createManualPublication} onSelect={setSelectedItem} />
         ) : currentView === 'Criação com IA' ? (
-          <AICreationView items={items} onCreate={createManualPublication} onSelect={setSelectedItem} />
+          <AICreationView items={items} suggestion={suggestion} onCreate={createManualPublication} onSelect={setSelectedItem} />
         ) : currentView === 'Configurações' ? (
           <SettingsView
+            automation={automation}
+            generatingDrafts={generatingDrafts}
             health={health}
             instagram={instagram}
+            onGenerateDrafts={handleGenerateRadarDrafts}
             onRefresh={refreshSettings}
             onSave={handleSaveSettings}
+            onSaveAutomation={handleSaveAutomation}
             settings={settings}
           />
         ) : (
@@ -474,6 +527,8 @@ export default function App() {
                 <div className="momentum-pill"><span className="dot lime" />{items.filter((item) => ['Rascunho', 'Em revisão'].includes(item.status)).length} em produção</div>
                 <div className="momentum-pill"><span className="dot coral" />{items.filter((item) => item.status === 'Agendado').length} agendados</div>
                 <div className="momentum-pill"><span className="dot cyan" />{stats?.radarNew ?? 0} novidades no radar</div>
+                <div className="momentum-pill" title={suggestion.reason}><span className="dot lime" />Melhor horário: {suggestion.bestLabel}</div>
+                <button className="momentum-pill action" onClick={handleGenerateRadarDrafts} type="button"><span className="dot violet" />✧ Gerar rascunhos</button>
                 <button className="momentum-pill action" onClick={() => setPaletteOpen(true)} type="button"><span className="dot violet" />Ctrl+K comandos</button>
               </div>
             </section>
@@ -511,6 +566,7 @@ export default function App() {
         health={health}
         instagram={instagram}
         item={selectedItem}
+        suggestion={suggestion}
         key={selectedItem?.id ?? 'empty'}
         onClose={() => setSelectedItem(null)}
         onDelete={deleteItem}

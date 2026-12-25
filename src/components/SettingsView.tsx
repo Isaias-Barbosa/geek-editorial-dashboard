@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { verifyInstagram } from '../api';
-import type { HealthStatus, InstagramConnection, InstagramStatus, Settings } from '../types';
+import type { AutomationConfig, HealthStatus, InstagramConnection, InstagramStatus, Settings } from '../types';
 
 type SettingsViewProps = {
   settings: Settings | null;
   instagram: InstagramStatus | null;
   health: HealthStatus | null;
+  automation: AutomationConfig | null;
+  generatingDrafts: boolean;
   onSave: (input: { instagramUserId: string; instagramAccessToken?: string; instagramGraphVersion: string }) => Promise<Settings>;
+  onSaveAutomation: (input: { enabled?: boolean; limit?: number; withAi?: boolean }) => Promise<void>;
+  onGenerateDrafts: () => Promise<void>;
   onRefresh: () => Promise<void>;
 };
 
@@ -48,7 +52,7 @@ function sourceLabel(source?: string) {
   return 'não configurado';
 }
 
-export function SettingsView({ settings, instagram, health, onSave, onRefresh }: SettingsViewProps) {
+export function SettingsView({ settings, instagram, health, automation, generatingDrafts, onSave, onSaveAutomation, onGenerateDrafts, onRefresh }: SettingsViewProps) {
   const [userId, setUserId] = useState(settings?.instagramUserId ?? '');
   const [accessToken, setAccessToken] = useState('');
   const [graphVersion, setGraphVersion] = useState(settings?.instagramGraphVersion ?? 'v23.0');
@@ -255,6 +259,56 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
             </ul>
           </div>
 
+          <div className="settings-side-card automation-card">
+            <p className="eyebrow">AUTOMAÇÃO DE CRIAÇÃO</p>
+            <h3>Rascunhos do radar</h3>
+            <p className="automation-copy">
+              Transforma as melhores manchetes do radar em rascunhos com IA, uma vez por dia. Nada é agendado
+              nem publicado: você revisa e aprova cada pauta.
+            </p>
+            <label className="toggle-row compact-toggle">
+              <input
+                checked={automation?.enabled ?? false}
+                disabled={!automation}
+                onChange={(event) => { void onSaveAutomation({ enabled: event.target.checked }); }}
+                type="checkbox"
+              />
+              <span>
+                <strong>Criar rascunhos automaticamente</strong>
+                <small>{automation?.enabled ? 'Ativo · 1 execução por dia' : 'Desligado'}</small>
+              </span>
+            </label>
+            <div className="automation-controls">
+              <label className="field">
+                <span>Rascunhos por dia</span>
+                <select
+                  onChange={(event) => { void onSaveAutomation({ limit: Number(event.target.value) }); }}
+                  value={automation?.limit ?? 2}
+                >
+                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="toggle-row compact-toggle">
+                <input
+                  checked={automation?.withAi ?? true}
+                  disabled={!automation}
+                  onChange={(event) => { void onSaveAutomation({ withAi: event.target.checked }); }}
+                  type="checkbox"
+                />
+                <span><strong>Preencher com IA</strong><small>Manchete, legenda e prompt</small></span>
+              </label>
+            </div>
+            <button className="secondary-button full-width" disabled={generatingDrafts} onClick={() => { void onGenerateDrafts(); }} type="button">
+              {generatingDrafts ? 'Criando rascunhos…' : 'Gerar agora'}
+            </button>
+            {automation?.lastSummary ? (
+              <p className="field-hint">
+                Última execução: {automation.lastSummary.created} rascunho(s) criado(s)
+                {automation.lastSummary.errors ? ` · ${automation.lastSummary.errors} erro(s)` : ''}.
+              </p>
+            ) : null}
+          </div>
+
           <div className="settings-side-card">
             <p className="eyebrow">O QUE ESTÁ INCLUÍDO</p>
             <ul className="settings-included">
@@ -264,6 +318,9 @@ export function SettingsView({ settings, instagram, health, onSave, onRefresh }:
               <li><span>✓</span>Carrossel com até 10 imagens</li>
               <li><span>✓</span>Agenda e publicação automática opcional</li>
               <li><span>✓</span>Estúdio de copy, roteiro e arte</li>
+              <li><span>✓</span>Preview do post no celular</li>
+              <li><span>✓</span>Sugestão de horário pelo histórico</li>
+              <li><span>✓</span>Rascunhos automáticos do radar</li>
               <li><span>✓</span>Calendário, métricas e manutenção</li>
             </ul>
           </div>

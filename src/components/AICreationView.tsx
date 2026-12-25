@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import { generateAiContent, uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
 import { ArtEditor } from './ArtEditor';
+import type { PublishingSuggestion } from '../suggestion';
 import type { ArtDocument, ContentFormat, ContentItem, StudioResult } from '../types';
 
 type AICreationViewProps = {
   items: ContentItem[];
+  suggestion: PublishingSuggestion;
   onCreate: (input: CreateContentInput) => Promise<ContentItem>;
   onSelect: (item: ContentItem) => void;
 };
@@ -26,18 +28,7 @@ const ideaPrompts = [
   'Mito x verdade sobre produção de games e animes',
 ];
 
-function toLocalInput(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function defaultSchedule() {
-  const date = new Date(Date.now() + 86_400_000);
-  date.setHours(19, 30, 0, 0);
-  return toLocalInput(date);
-}
-
-export function AICreationView({ items, onCreate, onSelect }: AICreationViewProps) {
+export function AICreationView({ items, suggestion, onCreate, onSelect }: AICreationViewProps) {
   const [topic, setTopic] = useState('');
   const [angle, setAngle] = useState('');
   const [format, setFormat] = useState<ContentFormat>('Carrossel');
@@ -53,7 +44,7 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
   const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [imageDraft, setImageDraft] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
-  const [scheduledAt, setScheduledAt] = useState(defaultSchedule);
+  const [scheduledAt, setScheduledAt] = useState(() => suggestion.defaultSchedule());
   const [autoPublish, setAutoPublish] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -375,6 +366,15 @@ export function AICreationView({ items, onCreate, onSelect }: AICreationViewProp
                   </label>
                 </>
               )}
+
+              <div className="schedule-suggestion compact">
+                <div>
+                  <p className="eyebrow">HORÁRIO SUGERIDO</p>
+                  <strong>{suggestion.bestLabel}</strong>
+                  <small>{suggestion.reason}</small>
+                </div>
+                <button className="text-button" onClick={() => setScheduledAt(suggestion.defaultSchedule())} type="button">Aplicar</button>
+              </div>
 
               <div className="form-grid two">
                 <label className="field">

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { getAutomationConfig, maybeRunAutoDrafts, createRadarDrafts, saveAutomationConfig } from './automation.mjs';
 import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
@@ -24,6 +25,8 @@ import {
 import { getMaintenanceStatus, maintenanceConfig, maybeRunDailyCleanup, runMediaCleanup } from './maintenance.mjs';
 import { ensureSchema } from './migrate.mjs';
 import {
+  claimDuePublication,
+  claimPublicationForManual,
   createContentItem,
   attachSourceToContent,
   deleteContentItem,
@@ -35,10 +38,10 @@ import {
   getStats,
   ignoreSourceItem,
   listContentItems,
-  listDueScheduled,
   listRadarItems,
   listSourceRows,
   markPublishResult,
+  releasePublicationClaim,
   markSourceSync,
   storeSourceItems,
   updateContentItemDetails,
@@ -465,12 +468,57 @@ app.post('/api/comparison', async (request, response) => {
   }
 });
 
+app.get('/api/automation', async (_request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  try {
+    response.json({ automation: await getAutomationConfig() });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível carregar a automação.' });
+  }
+});
+
+app.put('/api/automation', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  const { enabled, limit, withAi } = request.body ?? {};
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    return response.status(400).json({ error: 'Habilitação inválida.' });
+  }
+  if (withAi !== undefined && typeof withAi !== 'boolean') {
+    return response.status(400).json({ error: 'Opção de IA inválida.' });
+  }
+  try {
+    response.json({ automation: await saveAutomationConfig({ enabled, limit, withAi }) });
+  } catch {
+    response.status(500).json({ error: 'Não foi possível salvar a automação.' });
+  }
+});
+
+app.post('/api/automation/radar-drafts', async (request, response) => {
+  if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  const limit = request.body?.limit ?? 2;
+  const withAi = request.body?.withAi ?? true;
+  if (typeof withAi !== 'boolean') {
+    return response.status(400).json({ error: 'Opção de IA inválida.' });
+  }
+  try {
+    const result = await createRadarDrafts({ limit, withAi });
+    response.json(result);
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : 'Não foi possível criar rascunhos do radar.' });
+  }
+});
+
 app.post('/api/content/:contentId/publish', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
+  let claimed = false;
   try {
     const item = await getContentItem(request.params.contentId);
     if (!item) return response.status(404).json({ error: 'Pauta não encontrada.' });
     if (item.status === 'published') return response.status(409).json({ error: 'Esta pauta já foi publicada.', code: 'already_published' });
+    claimed = await claimPublicationForManual(item.id);
+    if (!claimed) {
+      return response.status(409).json({ error: 'Esta pauta já está sendo publicada. Aguarde alguns segundos.', code: 'publish_in_progress' });
+    }
 
     const result = await publishToInstagram(item);
     const updated = await markPublishResult(item.id, { mediaId: result.mediaId });
@@ -479,8 +527,13 @@ app.post('/api/content/:contentId/publish', async (request, response) => {
     if (error instanceof PublishError) {
       if (error.code !== 'not_configured') {
         await markPublishResult(request.params.contentId, { error: error.message }).catch(() => {});
+      } else if (claimed) {
+        await releasePublicationClaim(request.params.contentId).catch(() => {});
       }
       return response.status(error.status).json({ error: error.message, code: error.code });
+    }
+    if (claimed) {
+      await releasePublicationClaim(request.params.contentId).catch(() => {});
     }
     response.status(500).json({ error: 'Não foi possível publicar no Instagram.' });
   }
@@ -656,25 +709,36 @@ app.use((error, _request, response, _next) => {
   response.status(500).json({ error: 'Erro inesperado no servidor.' });
 });
 
+let publicationsRunning = false;
+
 async function processDuePublications() {
-  if (!databaseConfigured) return;
+  if (!databaseConfigured || publicationsRunning) return;
   const status = await instagramStatus().catch(() => null);
   if (!status?.configured) return;
+  publicationsRunning = true;
   try {
-    const due = await listDueScheduled(5);
-    for (const item of due) {
+    // Reserva uma pauta por vez (FOR UPDATE SKIP LOCKED) para nunca publicar
+    // duas vezes a mesma pauta, mesmo com ticks simultâneos ou réplicas.
+    for (let processed = 0; processed < 5; processed += 1) {
+      const item = await claimDuePublication();
+      if (!item) break;
       try {
         const result = await publishToInstagram(item);
         await markPublishResult(item.id, { mediaId: result.mediaId });
         console.log(`[publicação] ${item.title} publicada (${result.mediaId ?? 'sem id'})`);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Falha ao publicar.';
-        await markPublishResult(item.id, { error: message });
+        await markPublishResult(item.id, { error: message }).catch((markError) => {
+          console.error('[publicação] falha ao registrar erro:', markError);
+          return releasePublicationClaim(item.id).catch(() => {});
+        });
         console.error(`[publicação] ${item.title}: ${message}`);
       }
     }
   } catch (error) {
     console.error('[publicação] falha ao processar a fila:', error);
+  } finally {
+    publicationsRunning = false;
   }
 }
 
@@ -704,6 +768,14 @@ async function startAutomation() {
 
   setInterval(processDuePublications, 60_000).unref();
   processDuePublications().catch(() => {});
+
+  // Rascunhos automáticos do radar (opcional): cria apenas rascunhos para revisão.
+  setInterval(() => {
+    maybeRunAutoDrafts().then((summary) => {
+      if (summary) console.log(`[automação] ${summary.created} rascunho(s) do radar criado(s)`);
+    }).catch((error) => console.error('[automação] falha ao criar rascunhos:', error));
+  }, 60 * 60_000).unref();
+  maybeRunAutoDrafts().catch((error) => console.error('[automação] falha na verificação inicial:', error));
 
   // Limpeza diária: remove vídeos de pautas publicadas e mídias órfãs.
   // O estado fica em app_settings, então reinícios não disparam duas limpezas.

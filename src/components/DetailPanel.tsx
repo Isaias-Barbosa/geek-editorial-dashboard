@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { uploadMedia } from '../api';
 import { ArtEditor } from './ArtEditor';
+import { InstagramPreview } from './InstagramPreview';
 import { getReadiness } from '../readiness';
+import type { PublishingSuggestion } from '../suggestion';
 import type { ArtDocument, ContentItem, ContentStatus, HealthStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
   item: ContentItem | null;
   instagram: InstagramStatus | null;
   health: HealthStatus | null;
+  suggestion: PublishingSuggestion;
   onClose: () => void;
   onMove: (id: string, status: ContentStatus) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -17,25 +20,29 @@ type DetailPanelProps = {
   onPublish: (id: string) => Promise<void>;
 };
 
-type Tab = 'pauta' | 'copy' | 'reel' | 'arte' | 'agenda';
+type Tab = 'pauta' | 'copy' | 'reel' | 'arte' | 'preview' | 'agenda';
 
 const tabLabels: Array<[Tab, string]> = [
   ['pauta', 'Pauta'],
   ['copy', 'Copy'],
   ['reel', 'Reel'],
   ['arte', 'Arte'],
+  ['preview', 'Preview'],
   ['agenda', 'Agenda'],
 ];
 
-function toLocalInput(value?: string) {
-  const date = value ? new Date(value) : new Date(Date.now() + 86_400_000);
-  if (Number.isNaN(date.getTime())) return '';
-  if (!value) date.setHours(19, 30, 0, 0);
-  const pad = (number: number) => String(number).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function toLocalInput(value?: string, fallback?: string) {
+  if (value) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      const pad = (number: number) => String(number).padStart(2, '0');
+      return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+    }
+  }
+  return fallback ?? '';
 }
 
-export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
+export function DetailPanel({ item, instagram, health, suggestion, onClose, onMove, onDelete, onSave, onSchedule, onGenerate, onPublish }: DetailPanelProps) {
   const [title, setTitle] = useState(item?.title ?? '');
   const [description, setDescription] = useState(item?.description ?? '');
   const [headline, setHeadline] = useState(item?.headline ?? '');
@@ -53,7 +60,7 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete
   const [artEditorOpen, setArtEditorOpen] = useState(false);
   const [videoUrl, setVideoUrl] = useState(item?.videoUrl ?? '');
   const [provider, setProvider] = useState(item?.generationProvider ?? '');
-  const [scheduledInput, setScheduledInput] = useState(toLocalInput(item?.scheduledAtIso));
+  const [scheduledInput, setScheduledInput] = useState(toLocalInput(item?.scheduledAtIso, suggestion.defaultSchedule()));
   const [autoPublish, setAutoPublish] = useState(item?.autoPublish ?? false);
   const [tab, setTab] = useState<Tab>('pauta');
   const [busy, setBusy] = useState<string | null>(null);
@@ -75,6 +82,14 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete
   const videoLimitMb = health?.media.videoMaxUploadMb ?? health?.media.maxUploadMb ?? 20;
   const videoStorage = health?.media.storage ?? 'neon';
   const cleanupHours = health?.maintenance.afterHours ?? 24;
+  const fullCaption = [caption.trim(), hashtags.trim()].filter(Boolean).join('\n\n');
+  const hashtagCount = (fullCaption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length;
+  const mentionCount = (fullCaption.match(/@[A-Za-z0-9._]+/g) ?? []).length;
+  const captionLimits = [
+    fullCaption.length > 2200 ? `Legenda com ${fullCaption.length}/2200 caracteres.` : null,
+    hashtagCount > 30 ? `${hashtagCount}/30 hashtags.` : null,
+    mentionCount > 20 ? `${mentionCount}/20 marcações.` : null,
+  ].filter(Boolean) as string[];
 
   function fields(): ProductionFields {
     return {
@@ -388,7 +403,12 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete
               <input className="editor-input" id="studio-hashtags" onChange={(event) => setHashtags(event.target.value)} value={hashtags} />
               <button className="text-button" onClick={() => copy('hashtags', hashtags)} type="button">{copied === 'hashtags' ? 'Copiado' : 'Copiar'}</button>
             </div>
-            <p className="field-hint">Use de 8 a 10 hashtags por post. Repetir sempre as mesmas reduz o alcance.</p>
+            <div className="field-row">
+              <p className="field-hint">Use de 8 a 10 hashtags por post. Repetir sempre as mesmas reduz o alcance.</p>
+              <small className={`field-hint ${hashtagCount > 30 ? 'limit-warning' : ''}`}>{hashtagCount}/30 hashtags · {mentionCount}/20 @</small>
+            </div>
+            {captionLimits.length ? <p className="publish-error">Ajuste antes de publicar: {captionLimits.join(' ')}</p> : null}
+            <button className="secondary-button" onClick={() => setTab('preview')} type="button">Ver no celular →</button>
           </div>
         ) : null}
 
@@ -531,10 +551,51 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete
           </div>
         ) : null}
 
+        {tab === 'preview' ? (
+          <div className="studio-pane preview-pane">
+            <div className="pane-heading">
+              <div><p className="eyebrow">PRÉVIA MOBILE</p><h3>Como vai aparecer no feed</h3></div>
+              <button className="secondary-button" onClick={() => setTab('agenda')} type="button">Ir para agenda →</button>
+            </div>
+            <div className="preview-layout">
+              <InstagramPreview
+                caption={caption}
+                format={item.format}
+                hashtags={hashtags}
+                imageUrls={imageUrls}
+                title={headline || title}
+                videoUrl={videoUrl}
+              />
+              <div className="preview-notes">
+                <p className="eyebrow">CHECAGEM RÁPIDA</p>
+                <ul>
+                  <li className={fullCaption.length > 2200 ? 'warn' : ''}>{fullCaption.length}/2200 caracteres na legenda</li>
+                  <li className={hashtagCount > 30 ? 'warn' : ''}>{hashtagCount}/30 hashtags</li>
+                  <li className={mentionCount > 20 ? 'warn' : ''}>{mentionCount}/20 marcações</li>
+                  <li>{imageUrls.length}/10 imagens{imageUrls.length > 1 ? ' · carrossel' : ''}</li>
+                  <li className={hasMedia ? 'ok' : 'warn'}>{hasMedia ? 'Mídia pronta para a Meta' : 'Falta anexar mídia'}</li>
+                </ul>
+                <p className="preview-hint">A prévia usa a legenda e as imagens atuais do estúdio. Salve as alterações para manter o rascunho atualizado.</p>
+                {captionLimits.length ? <p className="publish-error">{captionLimits.join(' ')}</p> : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         {tab === 'agenda' ? (
           <div className="studio-pane">
             <div className="pane-heading">
               <div><p className="eyebrow">AGENDA</p><h3>Quando isso vai ao ar</h3></div>
+              <button className="secondary-button" onClick={() => setTab('preview')} type="button">Ver no celular</button>
+            </div>
+
+            <div className="schedule-suggestion">
+              <div>
+                <p className="eyebrow">MELHOR HORÁRIO SUGERIDO</p>
+                <strong>{suggestion.bestLabel}</strong>
+                <small>{suggestion.reason}</small>
+              </div>
+              <button className="text-button" onClick={() => setScheduledInput(suggestion.defaultSchedule())} type="button">Aplicar</button>
             </div>
 
             <label className="editor-label" htmlFor="studio-schedule">Data e hora</label>

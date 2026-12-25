@@ -4,7 +4,7 @@ Painel editorial para transformar notícias de cultura geek em posts, carrosséi
 
 O projeto separa três formas de produção: **Publicações manuais** (criar vários posts e agendar em lote), **Criação com IA** (gerar manchete, legenda, roteiro e prompt, revisar e agendar) e **Radar/Pautas** (transformar notícias em conteúdo). A página **Configurações** conecta o Instagram, mostra o status técnico e explica o sistema para quem compra o projeto.
 
-O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso. Credenciais do Instagram, Neon, OpenRouter e R2 ficam no servidor e nunca são enviadas ao navegador em claro.
+O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso. A automação de criação também é opcional e **só gera rascunhos para revisão**, sem agendar nem publicar. Credenciais do Instagram, Neon, OpenRouter e R2 ficam no servidor e nunca são enviadas ao navegador em claro.
 
 ## Experiência do painel
 
@@ -15,6 +15,9 @@ A interface usa uma paleta de alto contraste (lima elétrico, ciano, coral e vio
 - **Pulso do dia**: resumo de publicações, itens em produção, agenda, novidades no radar e estado da conexão com o Instagram.
 - **Prontidão do post**: pontuação de 0 a 100% no cartão da pauta e no estúdio, com o próximo passo sugerido (headline, legenda, hashtags, mídia, roteiro, fontes e agendamento).
 - **Status real do Instagram**: o botão *Testar conexão* em Configurações valida o token e a conta ao vivo pela Graph API.
+- **Prévia no celular**: na aba **Preview** do estúdio, você vê legenda, carrossel navegável (com contador e dots), Reel e uma checagem rápida dos limites da Meta antes de publicar.
+- **Melhor horário sugerido**: calculado a partir das publicações reais do histórico (hora, bloco de 15 minutos e dia da semana), com botão **Aplicar** no estúdio, nas páginas de criação e no Pulso do dia.
+- **Rascunhos do radar**: cria rascunhos a partir das manchetes mais relevantes, manualmente ou uma vez por dia, sempre para revisão humana.
 
 ## Executar localmente
 
@@ -77,7 +80,9 @@ Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem i
 - **Calendário editorial** por mês com pautas agendadas e publicadas.
 - **Carrossel no Instagram** com até 10 imagens por post, usando contêineres filhos da Graph API.
 - **Página de configurações** com ID, token mascarado, versão da Graph API, status do armazenamento e explicação do fluxo de venda.
-- **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto.
+- **Publicação automática opcional** pela Meta Graph API, com fila verificada a cada minuto e reserva atômica no banco para não publicar o mesmo post duas vezes.
+- **Prévia mobile e sugestão de horário** no estúdio e nas páginas de criação, além de limites de legenda validados antes do envio.
+- **Rascunhos automáticos do radar** (opcional), com IA ou modelo local, sem agendar nem publicar nada sozinho.
 - **Armazenamento de vídeos no Supabase Storage ou Cloudflare R2** e limpeza diária de vídeos publicados e mídias órfãs.
 - **Métricas internas** de produção por status, formato e categoria, além do status de armazenamento e limpeza.
 - **Exclusão segura de pautas**: remova uma pauta pelo painel de detalhe ou todas as não publicadas de uma vez; itens já publicados ficam protegidos.
@@ -138,7 +143,11 @@ O campo legado `image_url` continua existindo, e a lista fica em `image_urls` (`
 - enviar várias imagens do computador;
 - remover e reordenar a lista até 10 imagens.
 
-Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cria um contêiner filho `IMAGE` para cada slide e um contêiner pai `CAROUSEL` com `children` e a legenda apenas no pai. O limite do Instagram é de 10 imagens por carrossel; o painel valida isso antes de chamar a Meta.
+Com uma imagem, a publicação sai como `IMAGE`. Com duas ou mais, o servidor cria um contêiner filho `IMAGE` para cada slide com `is_carousel_item: 'true'` e um contêiner pai `CAROUSEL` com `children` e a legenda apenas no pai. O limite do Instagram é de 10 imagens por carrossel; o painel valida isso antes de chamar a Meta.
+
+Antes de enviar qualquer mídia, o servidor valida a legenda contra os limites da Meta (**2200 caracteres**, **30 hashtags** e **20 marcações `@`**) e exige URL pública HTTPS: hosts locais, privados, link-local (`169.254.169.254`), IPv6 loopback/ULA/link-local e `.internal` são bloqueados.
+
+A fila de publicação usa uma reserva atômica (`publish_claimed_at` + `FOR UPDATE SKIP LOCKED`) e uma trava single-flight no processo. Assim, dois ticks do intervalo ou duas réplicas do serviço nunca publicam a mesma pauta duas vezes; a publicação manual também devolve `409 publish_in_progress` se a pauta já estiver em envio.
 
 ### Editor de arte
 
@@ -247,6 +256,15 @@ A página **Criação com IA** recebe um tema, um ângulo opcional e o formato. 
 
 A IA não publica sozinha: ela só gera uma sugestão. A revisão de fatos, direitos de imagem e tom continua obrigatória.
 
+## Automação de criação (opcional)
+
+O card **Rascunhos do radar** em Configurações liga a criação automática de pautas a partir das manchetes mais relevantes do radar, uma vez por dia. Ela cria **apenas rascunhos** (status `draft`), com manchete, legenda, hashtags, roteiro e prompt de arte preenchidos pela IA (ou pelo modelo local), e **nunca agenda nem publica**. Você revisa e aprova cada pauta normalmente.
+
+- Padrão: **desligada**. Limite padrão de 2 rascunhos por dia (ajustável de 1 a 5 no painel).
+- Variáveis de ambiente opcionais para o padrão inicial: `AUTO_DRAFT_ENABLED=true` e `AUTO_DRAFT_LIMIT=2` (as configurações salvas no painel têm prioridade).
+- Botão **✧ Rascunhos do radar** no cabeçalho e no Pulso do dia, comando na paleta `Ctrl+K` e botão **Gerar agora** em Configurações para executar sob demanda.
+- APIs: `GET /api/automation`, `PUT /api/automation` (`enabled`, `limit`, `withAi`) e `POST /api/automation/radar-drafts`.
+
 ## Geração com IA (opcional)
 
 Sem chave, o estúdio gera rascunhos com modelos locais. Para usar um modelo de linguagem:
@@ -304,8 +322,10 @@ server/storage.mjs      clientes do Supabase Storage e do Cloudflare R2
 scripts/setup-supabase-storage.mjs  cria o bucket público de vídeos no Supabase
 server/maintenance.mjs  limpeza diária de vídeos publicados e órfãos
 server/settings.mjs     configurações editáveis do Instagram (token mascarado)
-server/instagram.mjs    Graph API, carrossel e publicação
-src/components          radar, calendário, estúdio, publicações manuais, IA, editor de arte, configurações e métricas
+server/automation.mjs   rascunhos automáticos do radar (apenas rascunhos)
+server/instagram.mjs    Graph API, carrossel, limites e publicação
+src/suggestion.ts       melhor horário a partir do histórico de publicações
+src/components          radar, calendário, estúdio, preview mobile, publicações manuais, IA, editor de arte, configurações e métricas
 database/schema.sql     instalação limpa do banco
 scripts/check-feeds.mjs diagnóstico dos feeds
 scripts/backfill-relevance.mjs recalcula a afinidade das manchetes antigas

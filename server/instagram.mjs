@@ -177,14 +177,19 @@ function assertPublicHttps(value, label) {
   if (parsed.protocol !== 'https:') {
     throw new PublishError(`${label} precisa usar HTTPS.`, 400, 'invalid_media_url');
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const isPrivate = host === 'localhost'
     || host === '127.0.0.1'
     || host === '0.0.0.0'
+    || host === '::1'
+    || host === '169.254.169.254'
     || host.endsWith('.local')
+    || host.endsWith('.internal')
     || /^10\./.test(host)
     || /^192\.168\./.test(host)
-    || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    || /^f[cd]{2}:/.test(host)
+    || /^fe80:/.test(host);
   if (isPrivate) {
     throw new PublishError(`${label} aponta para um endereço privado; a Meta não consegue baixar esse arquivo.`, 400, 'private_media_url');
   }
@@ -224,12 +229,24 @@ async function waitForReel(containerId, accessToken, graphVersion) {
   throw new PublishError('O Reel ainda está processando. Tente publicar novamente em alguns minutos.', 504, 'reel_processing_timeout');
 }
 
-function captionFor(content) {
+export function captionFor(content) {
   const caption = String(content.caption ?? '').trim();
   const hashtags = String(content.hashtags ?? '').trim();
   const body = caption || String(content.brief ?? '').trim();
   if (!body) throw new PublishError('Escreva a legenda antes de publicar.', 400, 'missing_caption');
-  return [body, hashtags].filter(Boolean).join('\n\n');
+  const full = [body, hashtags].filter(Boolean).join('\n\n');
+  if (full.length > 2200) {
+    throw new PublishError(`A legenda tem ${full.length} caracteres; o Instagram aceita no máximo 2200.`, 400, 'caption_too_long');
+  }
+  const hashtagMatches = full.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+  if (hashtagMatches.length > 30) {
+    throw new PublishError(`A legenda tem ${hashtagMatches.length} hashtags; o Instagram aceita no máximo 30.`, 400, 'too_many_hashtags');
+  }
+  const mentions = full.match(/@[A-Za-z0-9._]+/g) ?? [];
+  if (mentions.length > 20) {
+    throw new PublishError(`A legenda marca ${mentions.length} contas; o Instagram aceita no máximo 20.`, 400, 'too_many_mentions');
+  }
+  return full;
 }
 
 function imageUrlsFor(content) {
@@ -275,6 +292,7 @@ export async function publishToInstagram(content) {
       const child = await graphFetch(`${userId}/media`, {
         media_type: 'IMAGE',
         image_url: childUrl,
+        is_carousel_item: 'true',
         access_token: accessToken,
       }, accessToken, graphVersion);
       if (!child.id) throw new PublishError(`A Meta não retornou o slide ${index + 1} do carrossel.`, 502, 'missing_container');

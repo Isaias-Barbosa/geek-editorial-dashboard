@@ -333,3 +333,11 @@ export type HealthStatus = {
   maintenance: MaintenanceConfig;
   autoSyncMinutes: number;
 };
+
+export type AutomationConfig = {
+  enabled: boolean;
+  limit: number;
+  withAi: boolean;
+  lastRunAt: string | null;
+  lastSummary: { ranAt: string; day: string; created: number; errors: number } | null;
+};
