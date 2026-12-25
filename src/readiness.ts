@@ -21,7 +21,7 @@ export function getReadiness(item: ContentItem): Readiness {
   const hasMedia = item.format === 'Reel' ? Boolean(item.videoUrl) : (item.imageUrls ?? []).length > 0;
   const hasSources = item.sourceCount > 0 || item.sources.length > 0;
   const hasScript = item.format === 'Reel' ? (item.script || '').trim().length >= 30 : true;
-  const scheduled = item.status === 'Agendado' || item.status === 'Publicado' || Boolean(item.scheduledAtIso);
+  const scheduled = item.status === 'Agendado' || Boolean(item.scheduledAtIso);
 
   if (hasHeadline) score += 18; else tips.push('Escreva uma headline com contexto.');
   if (hasCaption) score += 22; else tips.push('Complete a legenda (40+ caracteres).');
