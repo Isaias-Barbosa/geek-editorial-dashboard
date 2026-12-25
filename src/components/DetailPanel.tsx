@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { uploadMedia } from '../api';
 import { ArtEditor } from './ArtEditor';
+import { getReadiness } from '../readiness';
 import type { ArtDocument, ContentItem, ContentStatus, HealthStatus, InstagramStatus, ProductionFields, StudioResult } from '../types';
 
 type DetailPanelProps = {
@@ -303,6 +304,28 @@ export function DetailPanel({ item, instagram, health, onClose, onMove, onDelete
 
             <label className="editor-label" htmlFor="content-brief">Briefing editorial</label>
             <textarea className="editor-textarea" id="content-brief" onChange={(event) => setDescription(event.target.value)} rows={6} value={description} />
+
+            {(() => {
+              const readiness = getReadiness({
+                ...item,
+                ...fields(),
+                sourceCount: item.sourceCount,
+                sources: item.sources,
+              });
+              return (
+                <div className="readiness-card">
+                  <div className="readiness-card-top">
+                    <div>
+                      <p className="eyebrow">PRONTIDÃO DO POST</p>
+                      <strong>{readiness.label}</strong>
+                    </div>
+                    <div className={`readiness-score ${readiness.tone}`}>{readiness.score}<small>%</small></div>
+                  </div>
+                  <div className="readiness-track big"><span className={`readiness-fill ${readiness.tone}`} style={{ width: `${readiness.score}%` }} /></div>
+                  {readiness.tips.length ? <p className="readiness-tips">Próximo passo: {readiness.tips[0]}</p> : <p className="readiness-tips ready">Tudo pronto para publicar.</p>}
+                </div>
+              );
+            })()}
 
             <div className="source-count">
               <span>⌁</span>

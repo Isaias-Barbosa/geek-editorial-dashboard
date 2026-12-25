@@ -1,6 +1,10 @@
+import type { InstagramStatus } from '../types';
+
 type SidebarProps = {
   currentView: string;
   onChangeView: (view: string) => void;
+  instagram?: InstagramStatus | null;
+  onOpenCommands?: () => void;
 };
 
 const navigation = [
@@ -14,10 +18,16 @@ const navigation = [
   ['Configurações', '⚙'],
 ];
 
-export function Sidebar({ currentView, onChangeView }: SidebarProps) {
+export function Sidebar({ currentView, onChangeView, instagram, onOpenCommands }: SidebarProps) {
+  const connected = Boolean(instagram?.configured);
   return (
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">N</span><span>NEXO<br />GEEK</span></div>
+      {onOpenCommands ? (
+        <button className="sidebar-command" onClick={onOpenCommands} type="button" title="Paleta de comandos (Ctrl+K)">
+          <span>⌕</span> Buscar / comandos <kbd>Ctrl K</kbd>
+        </button>
+      ) : null}
       <nav aria-label="Navegação principal">
         {navigation.map(([label, icon]) => (
           <button
@@ -36,8 +46,8 @@ export function Sidebar({ currentView, onChangeView }: SidebarProps) {
         <p>RSS descobre, você aprova, o painel agenda. Publicação automática é opcional.</p>
       </div>
       <button className="profile" onClick={() => onChangeView('Configurações')} type="button">
-        <span>IG</span>
-        <span>Seu perfil<br /><small>Conectar em Configurações</small></span>
+        <span className={connected ? 'avatar-on' : ''}>IG</span>
+        <span>{connected ? 'Instagram conectado' : 'Seu perfil'}<br /><small>{connected ? `Graph API ${instagram?.graphVersion ?? 'v23.0'}` : 'Conectar em Configurações'}</small></span>
       </button>
     </aside>
   );

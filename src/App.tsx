@@ -23,6 +23,8 @@ import {
 import type { CreateContentInput } from './api';
 import { AICreationView } from './components/AICreationView';
 import { CalendarView } from './components/CalendarView';
+import { CommandPalette } from './components/CommandPalette';
+import type { CommandAction } from './components/CommandPalette';
 import { DetailPanel } from './components/DetailPanel';
 import { IdeaGenerator } from './components/IdeaGenerator';
 import { ManualPublishingView } from './components/ManualPublishingView';
@@ -60,6 +62,8 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [deletingUnpublished, setDeletingUnpublished] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
 
   const refreshStats = useCallback(() => {
     loadStats().then(setStats).catch(() => {});
@@ -325,13 +329,59 @@ export default function App() {
     month: 'long',
   }).format(new Date()), []);
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((value) => !value);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+        const tag = (event.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || (event.target as HTMLElement | null)?.isContentEditable) return;
+        event.preventDefault();
+        setFocusMode((value) => !value);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const commandActions = useMemo<CommandAction[]>(() => {
+    const nav = ['Visão geral', 'Publicações manuais', 'Criação com IA', 'Pautas', 'Calendário', 'Fontes', 'Métricas', 'Configurações'];
+    const actions: CommandAction[] = nav.map((view) => ({
+      id: `nav-${view}`,
+      label: view,
+      hint: 'Ir para',
+      group: 'Navegação',
+      run: () => setCurrentView(view),
+    }));
+    actions.push(
+      { id: 'new', label: 'Nova pauta', hint: 'Criar rascunho', group: 'Ações', keywords: 'criar draft', run: () => { void createDraft(); } },
+      { id: 'sync', label: 'Atualizar feeds', hint: 'Sincronizar radar', group: 'Ações', keywords: 'rss sync', run: () => { void handleSyncAll(); } },
+      { id: 'focus', label: focusMode ? 'Sair do modo foco' : 'Entrar no modo foco', hint: 'Ctrl+B', group: 'Ações', keywords: 'zen sidebar', run: () => setFocusMode((v) => !v) },
+      { id: 'settings-instagram', label: 'Testar conexão do Instagram', hint: 'Abrir configurações', group: 'Ações', keywords: 'meta token', run: () => setCurrentView('Configurações') },
+    );
+    for (const item of items.slice(0, 8)) {
+      actions.push({
+        id: `item-${item.id}`,
+        label: item.headline || item.title,
+        hint: item.status,
+        group: 'Pautas recentes',
+        keywords: `${item.format} ${item.status}`,
+        run: () => { setSelectedItem(item); setCurrentView('Visão geral'); },
+      });
+    }
+    return actions;
+  }, [items, focusMode]);
+
   return (
-    <main className="app-shell">
-      <Sidebar currentView={currentView} onChangeView={setCurrentView} />
+    <main className={focusMode ? 'app-shell focus-mode' : 'app-shell'}>
+      <Sidebar currentView={currentView} instagram={instagram} onChangeView={setCurrentView} onOpenCommands={() => setPaletteOpen(true)} />
       <section className="workspace">
         <header className="topbar">
           <div>
             <p className="eyebrow">
+              <span className="live-dot" aria-hidden="true" />
               {currentView === 'Publicações manuais'
                 ? 'PUBLICAÇÃO MANUAL'
                 : currentView === 'Criação com IA'
@@ -342,12 +392,12 @@ export default function App() {
             </p>
             <h1>
               {currentView === 'Publicações manuais'
-                ? 'Crie e agende em lote'
+                ? <>Crie e agende <span className="headline-accent">em lote</span></>
                 : currentView === 'Criação com IA'
-                  ? 'Sua próxima pauta, com IA'
+                  ? <>Sua próxima pauta, <span className="headline-accent">com IA</span></>
                   : currentView === 'Configurações'
-                    ? 'Configure e venda'
-                    : <>Olá, criador <span>✦</span></>}
+                    ? <>Configure e <span className="headline-accent">publique</span></>
+                    : <>Olá, criador <span className="spark">✦</span></>}
             </h1>
             <p className="topbar-subtitle">
               {currentView === 'Publicações manuais'
@@ -360,6 +410,12 @@ export default function App() {
             </p>
           </div>
           <div className="topbar-actions">
+            <button className="command-trigger" onClick={() => setPaletteOpen(true)} type="button" title="Paleta de comandos (Ctrl+K)">
+              <span>⌘</span> Comandos <kbd>Ctrl K</kbd>
+            </button>
+            <button className="ghost-button focus-toggle" onClick={() => setFocusMode((v) => !v)} type="button" title="Modo foco (Ctrl+B)">
+              {focusMode ? '◱ Sair do foco' : '◰ Modo foco'}
+            </button>
             {currentView !== 'Configurações' ? (
               <button className="secondary-button" disabled={syncing} onClick={handleSyncAll} type="button">
                 {syncing ? 'Atualizando…' : '↻ Atualizar feeds'}
@@ -400,9 +456,26 @@ export default function App() {
         ) : (
           <>
             <section className="summary-grid" aria-label="Resumo editorial">
-              {statistics.map(([label, value, detail]) => (
-                <article className="summary-card" key={label}><p>{label}</p><strong>{value}</strong><small>{detail}</small></article>
+              {statistics.map(([label, value, detail], index) => (
+                <article className={`summary-card accent-${index % 4}`} key={label}>
+                  <p>{label}</p>
+                  <strong>{value}</strong>
+                  <small>{detail}</small>
+                </article>
               ))}
+            </section>
+            <section className="momentum-strip" aria-label="Pulso editorial">
+              <div className="momentum-main">
+                <p className="eyebrow">PULSO DO DIA</p>
+                <strong>{items.filter((item) => item.status === 'Publicado').length} posts publicados</strong>
+                <span>Seu painel está {instagram?.configured ? 'conectado ao Instagram e pronto para publicar.' : 'em modo manual — conecte o Instagram para publicar direto.'}</span>
+              </div>
+              <div className="momentum-pills">
+                <div className="momentum-pill"><span className="dot lime" />{items.filter((item) => ['Rascunho', 'Em revisão'].includes(item.status)).length} em produção</div>
+                <div className="momentum-pill"><span className="dot coral" />{items.filter((item) => item.status === 'Agendado').length} agendados</div>
+                <div className="momentum-pill"><span className="dot cyan" />{stats?.radarNew ?? 0} novidades no radar</div>
+                <button className="momentum-pill action" onClick={() => setPaletteOpen(true)} type="button"><span className="dot violet" />Ctrl+K comandos</button>
+              </div>
             </section>
             <IdeaGenerator onCreateComparison={createFromComparison} onCreateCuriosity={createFromCuriosity} />
             <div className="section-heading">
@@ -447,6 +520,7 @@ export default function App() {
         onSave={saveContent}
         onSchedule={scheduleItem}
       />
+      <CommandPalette actions={commandActions} onClose={() => setPaletteOpen(false)} open={paletteOpen} />
     </main>
   );
 }
