@@ -6,6 +6,16 @@ O projeto separa três formas de produção: **Publicações manuais** (criar v�
 
 O projeto não publica nada sozinho por padrão. A publicação automática é opcional, exige uma conta profissional do Instagram e só acontece em pautas marcadas explicitamente para isso. Credenciais do Instagram, Neon, OpenRouter e R2 ficam no servidor e nunca são enviadas ao navegador em claro.
 
+## Experiência do painel
+
+A interface usa uma paleta de alto contraste (lima elétrico, ciano, coral e violeta) sobre fundo escuro com gradientes suaves, cartões translúcidos e estados de foco animados. Além do fluxo editorial, inclui:
+
+- **Paleta de comandos (`Ctrl+K` / `⌘K`)**: navegue entre páginas, crie pauta, sincronize feeds, entre no modo foco ou abra uma pauta recente sem sair do teclado.
+- **Modo foco (`Ctrl+B`)**: recolhe a barra lateral para escrever e revisar com mais espaço.
+- **Pulso do dia**: resumo de publicações, itens em produção, agenda, novidades no radar e estado da conexão com o Instagram.
+- **Prontidão do post**: pontuação de 0 a 100% no cartão da pauta e no estúdio, com o próximo passo sugerido (headline, legenda, hashtags, mídia, roteiro, fontes e agendamento).
+- **Status real do Instagram**: o botão *Testar conexão* em Configurações valida o token e a conta ao vivo pela Graph API.
+
 ## Executar localmente
 
 1. Instale dependências: `npm install`

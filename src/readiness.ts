@@ -8,6 +8,10 @@ export type Readiness = {
 };
 
 export function getReadiness(item: ContentItem): Readiness {
+  if (item.status === 'Publicado') {
+    return { score: 100, label: 'Publicado', tone: 'ready', tips: [] };
+  }
+
   let score = 0;
   const tips: string[] = [];
 
@@ -27,7 +31,6 @@ export function getReadiness(item: ContentItem): Readiness {
   if (hasSources) score += 8; else tips.push('Vincule uma fonte de referência.');
   if (scheduled) score += 8; else tips.push('Defina data e horário.');
 
-  if (item.status === 'Publicado') score = 100;
   score = Math.max(0, Math.min(100, score));
 
   const tone = score >= 100 ? 'ready' : score >= 75 ? 'high' : score >= 45 ? 'mid' : 'low';
