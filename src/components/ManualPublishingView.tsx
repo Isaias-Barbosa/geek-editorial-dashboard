@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
+import { useEditorial } from '../editorial';
 import { ArtEditor } from './ArtEditor';
 import type { PublishingSuggestion } from '../suggestion';
 import type { ArtDocument, ContentFormat, ContentItem } from '../types';
@@ -47,6 +48,7 @@ function formatDate(value: string) {
 }
 
 export function ManualPublishingView({ items, suggestion, onCreate, onSelect }: ManualPublishingViewProps) {
+  const { profile } = useEditorial();
   const [title, setTitle] = useState('');
   const [brief, setBrief] = useState('');
   const [caption, setCaption] = useState('');
@@ -216,7 +218,7 @@ export function ManualPublishingView({ items, suggestion, onCreate, onSelect }: 
           <div className="form-grid two">
             <label className="field">
               <span>Título interno</span>
-              <input onChange={(event) => setTitle(event.target.value)} placeholder="Ex.: Os 5 animes mais aguardados de 2027" value={title} />
+              <input onChange={(event) => setTitle(event.target.value)} placeholder={`Ex.: ${profile.examples.title}`} value={title} />
             </label>
             <label className="field">
               <span>Formato</span>
@@ -238,7 +240,7 @@ export function ManualPublishingView({ items, suggestion, onCreate, onSelect }: 
 
           <label className="field">
             <span>Hashtags</span>
-            <input onChange={(event) => setHashtags(event.target.value)} placeholder="#culturageek #anime #games" value={hashtags} />
+            <input onChange={(event) => setHashtags(event.target.value)} placeholder={profile.examples.hashtags} value={hashtags} />
           </label>
 
           {format === 'Reel' ? (

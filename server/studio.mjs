@@ -1,30 +1,30 @@
-const categoryTags = {
-  anime: ['#anime', '#manga', '#otaku'],
-  games: ['#games', '#gamer', '#videogame'],
-  cinema: ['#cinema', '#series', '#streaming'],
-  comics: ['#quadrinhos', '#hq', '#comics'],
-  tech: ['#tecnologia', '#gadgets', '#inovacao'],
-  geek: ['#culturageek', '#geek', '#nerd'],
-  official: ['#culturageek', '#nerd'],
-};
+import { hashtagsForProfile } from './profiles.mjs';
+import { getEditorialProfile } from './settings.mjs';
 
-const formatTags = {
-  Reel: ['#reels', '#viral'],
-  Carrossel: ['#carrossel', '#conteudo'],
-  Notícia: ['#noticias', '#fiqueinformado'],
-  Comparativo: ['#comparativo', '#dicas'],
-  Arte: ['#arte', '#fanart'],
-};
+const genericCriteria = ['Contexto', 'Qualidade', 'Custo e acesso', 'Atualidade', 'Opinião da comunidade', 'Impacto'];
 
-const categoryLabels = {
-  anime: 'anime e mangá',
-  games: 'games',
-  cinema: 'cinema e séries',
-  comics: 'quadrinhos',
-  tech: 'tecnologia',
-  geek: 'cultura pop',
-  official: 'cultura geek',
-};
+function categoryOf(profile, category) {
+  return profile.categoryMap?.[category] ? category : profile.defaultCategory;
+}
+
+function labelOf(profile, category) {
+  return profile.categoryMap?.[categoryOf(profile, category)]?.label ?? profile.label.toLowerCase();
+}
+
+function criteriaOf(profile, category) {
+  return profile.categoryMap?.[categoryOf(profile, category)]?.criteria ?? genericCriteria;
+}
+
+function curiositySeedsOf(profile, category) {
+  return profile.categoryMap?.[categoryOf(profile, category)]?.curiositySeeds ?? [];
+}
+
+function hashtagsFor(content, context = [], profile) {
+  return hashtagsForProfile(profile, {
+    category: context[0]?.category,
+    format: content.format ?? 'Notícia',
+  });
+}
 
 function trimSentence(value, max = 220) {
   const clean = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -38,34 +38,21 @@ function titleCase(value) {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }
 
-function hashtagsFor(content, context = []) {
-  const category = context[0]?.category ?? 'geek';
-  const format = content.format ?? 'Notícia';
-  const tags = [
-    ...(categoryTags[category] ?? categoryTags.geek),
-    ...(formatTags[format] ?? []),
-    '#culturageek',
-    '#geekbrasil',
-    '#nexogeek',
-  ];
-  return [...new Set(tags)].slice(0, 10).join(' ');
-}
-
 function sourceLine(context = []) {
   if (!context.length) return '';
   const names = [...new Set(context.map((item) => item.sourceName).filter(Boolean))];
   return names.length ? `Fontes: ${names.slice(0, 3).join(', ')}.` : '';
 }
 
-export function buildTemplateStudio(content, context = []) {
-  const category = context[0]?.category ?? 'geek';
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+export function buildTemplateStudio(content, context = [], profile) {
+  const category = categoryOf(profile, context[0]?.category);
+  const label = labelOf(profile, category);
   const title = trimSentence(content.title, 92);
   const rawBrief = trimSentence(content.brief, 300);
   const brief = rawBrief.toLowerCase().startsWith(title.toLowerCase())
     ? rawBrief.slice(title.length).replace(/^[\s:–—-]+/, '').trim()
     : rawBrief;
-  const hashtags = hashtagsFor(content, context);
+  const hashtags = hashtagsFor(content, context, profile);
   const format = content.format ?? 'Notícia';
   const source = sourceLine(context);
 
@@ -99,7 +86,7 @@ export function buildTemplateStudio(content, context = []) {
     `Visual: comparação antes/depois ou lista curta com no máximo 3 itens.`,
     '',
     `CENA 4 · 22–30s · CTA`,
-    `Narração: "Salva este vídeo, comenta sua opinião e segue o Nexo Geek para não perder o próximo capítulo."`,
+    `Narração: "Salva este vídeo, comenta sua opinião e ${profile.cta}."`,
     `Visual: logo do perfil, botão de seguir e espaço para o @.`,
     '',
     `LEGENDA: ${caption}`,
@@ -108,9 +95,9 @@ export function buildTemplateStudio(content, context = []) {
   ].join('\n');
 
   const artPrompt = [
-    'Editorial Instagram cover, 1080x1350, premium geek culture magazine style, dark charcoal background,',
-    'bold modern typography area at the top, glowing coral and magenta accents, subtle grain, depth of field,',
-    `visual theme: ${label}, original abstract illustration inspired by the story (no copyrighted characters, no logos),`,
+    `Editorial Instagram cover, 1080x1350, ${profile.visualStyle},`,
+    `bold modern typography area at the top, visual theme: ${label},`,
+    'original abstract illustration inspired by the story (no copyrighted characters, no logos),',
     'high contrast, clean composition, room for headline text, no text baked into the image, no watermarks.',
     '',
     `Tema da matéria: ${headline}.`,
@@ -128,14 +115,17 @@ export function buildTemplateStudio(content, context = []) {
   };
 }
 
-function buildAiPrompt(content, context, fallback) {
+function buildAiPrompt(content, context, fallback, profile) {
   const sources = context
     .map((item) => `- ${item.sourceName}: ${item.title} (${item.url})`)
     .join('\n') || '- Nenhuma fonte vinculada; não invente fatos.';
 
   return [
-    'Você é editor de uma página brasileira de cultura geek no Instagram.',
-    'Escreva em português do Brasil, com energia, clareza e sem sensacionalismo.',
+    `Você é editor da página brasileira ${profile.brandName} (@${profile.handle}) no Instagram, especializada em ${profile.label}.`,
+    `Público: ${profile.audience}.`,
+    `Tom: ${profile.tone}. CTA preferido: ${profile.cta}.`,
+    `Hashtags de assinatura (use quando fizer sentido): ${profile.signatureTags.join(' ') || 'nenhuma obrigatória'}.`,
+    'Escreva em português do Brasil, com clareza e sem sensacionalismo.',
     'Nunca invente fatos, datas, números ou declarações. Se faltar informação, use apenas o que foi fornecido.',
     'Não copie o texto das fontes. Reescreva com palavras próprias.',
     '',
@@ -175,7 +165,7 @@ function parseJsonResponse(text) {
   }
 }
 
-async function generateWithOpenRouter(content, context, fallback) {
+async function generateWithOpenRouter(content, context, fallback, profile) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
 
@@ -185,13 +175,13 @@ async function generateWithOpenRouter(content, context, fallback) {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': process.env.OPENROUTER_SITE_URL ?? 'http://localhost:5173',
-      'X-Title': 'Nexo Geek',
+      'X-Title': profile.brandName,
     },
     body: JSON.stringify({
       model: process.env.OPENROUTER_EDITORIAL_MODEL ?? 'openai/gpt-4o-mini',
       temperature: 0.7,
       max_tokens: 1600,
-      messages: [{ role: 'user', content: buildAiPrompt(content, context, fallback) }],
+      messages: [{ role: 'user', content: buildAiPrompt(content, context, fallback, profile) }],
     }),
     signal: AbortSignal.timeout(35_000),
   });
@@ -204,11 +194,12 @@ async function generateWithOpenRouter(content, context, fallback) {
 }
 
 export async function generateStudio(content, context = []) {
-  const fallback = buildTemplateStudio(content, context);
+  const profile = await getEditorialProfile();
+  const fallback = buildTemplateStudio(content, context, profile);
   if (!process.env.OPENROUTER_API_KEY) return fallback;
 
   try {
-    const generated = await generateWithOpenRouter(content, context, fallback);
+    const generated = await generateWithOpenRouter(content, context, fallback, profile);
     if (!generated) return fallback;
     return {
       headline: trimSentence(generated.headline || fallback.headline, 90),
@@ -227,48 +218,27 @@ export async function generateStudio(content, context = []) {
   }
 }
 
-const curiositySeeds = {
-  anime: [
-    { headline: 'O detalhe escondido nos animes que pouca gente percebe', fact: 'Muitos animes usam “eyecatchs” no meio do episódio não só como estilo, mas como ponto técnico para a pausa comercial no Japão. Com o streaming, eles viraram assinatura artística.', topic: 'bastidores de anime' },
-    { headline: 'Mangakás também são mestres de prazo impossível', fact: 'Em revistas semanais, é comum capítulos serem produzidos em ciclos curtíssimos, com assistentes cuidando de cenários, retículas e finalização para o autor focar no roteiro e nos personagens.', topic: 'produção de mangá' },
-    { headline: 'A voz de um personagem pode mudar tudo', fact: 'No Japão, seiyuus são celebridades e muitas vezes influenciam a popularidade de um personagem. Uma interpretação marcante pode transformar uma cena comum em momento icônico.', topic: 'dublagem japonesa' },
-  ],
-  games: [
-    { headline: 'O bug que virou feature em games', fact: 'Vários mecânicas famosas nasceram de comportamentos não planejados. Desenvolvedores às vezes percebem que o “erro” é divertido e decidem manter, equilibrar e transformar em parte oficial do jogo.', topic: 'curiosidades de games' },
-    { headline: 'NPCs têm mais trabalho do que você imagina', fact: 'Por trás de um NPC simples existe IA de comportamento, animações, rotas, falas e gatilhos. Um personagem “de fundo” pode exigir semanas de ajuste para parecer natural.', topic: 'desenvolvimento de jogos' },
-    { headline: 'Trilha sonora também é gameplay', fact: 'Em muitos jogos, a música muda conforme a ação: exploração, combate ou perigo. Esse design de áudio guia a emoção do jogador sem ele perceber conscientemente.', topic: 'áudio em games' },
-  ],
-  cinema: [
-    { headline: 'O som de cinema nem sempre é o que você pensa', fact: 'Muitos efeitos sonoros são criados em estúdio com objetos comuns. O som de ossos quebrando, por exemplo, já foi feito com vegetais; a magia está na mixagem e no contexto.', topic: 'bastidores de cinema' },
-    { headline: 'Pós-créditos viraram linguagem própria', fact: 'As cenas pós-créditos se popularizaram como recompensa para fãs e ferramenta de universo compartilhado. Hoje, muita gente fica até o fim esperando uma pista do futuro.', topic: 'cultura pop no cinema' },
-  ],
-  comics: [
-    { headline: 'Quadrinhos são storyboard puro', fact: 'A linguagem dos quadrinhos influenciou diretamente o cinema: enquadramento, ritmo de página e direção de olhar funcionam como um storyboard pronto para a tela.', topic: 'linguagem dos quadrinhos' },
-    { headline: 'Uma capa pode vender uma era inteira', fact: 'Capas icônicas não só atraem leitores; elas definem o tom de personagens e fases. Muitas viram referência visual por décadas, mesmo depois de reboots.', topic: 'história dos quadrinhos' },
-  ],
-  tech: [
-    { headline: 'A tecnologia por trás do seu fandom', fact: 'De streaming a motores de jogo, a tecnologia mudou como fãs consomem cultura geek. Render em tempo real, compressão de vídeo e nuvem tornaram experiências antes impossíveis parte da rotina.', topic: 'tecnologia e cultura geek' },
-  ],
-  geek: [
-    { headline: 'Easter egg é carinho de fã para fã', fact: 'Easter eggs começaram como segredos escondidos por criadores, mas viraram parte da cultura geek. Encontrar uma referência cria sensação de comunidade e recompensa a atenção.', topic: 'curiosidades geek' },
-    { headline: 'Fandom também preserva história', fact: 'Comunidades de fãs documentam, traduzem, arquivam e discutem obras por anos. Em muitos casos, esse trabalho coletivo ajuda a manter viva a memória de séries, jogos e HQs.', topic: 'comunidades fandom' },
-  ],
-};
-
-function pickCuriositySeed(category) {
-  const seeds = curiositySeeds[category] ?? curiositySeeds.geek;
-  return seeds[Math.floor(Math.random() * seeds.length)];
+function pickCuriositySeed(category, topic, profile) {
+  const seeds = curiositySeedsOf(profile, category);
+  if (seeds.length) return seeds[Math.floor(Math.random() * seeds.length)];
+  const focus = topic.trim() || profile.topics[0] || profile.label.toLowerCase();
+  return {
+    headline: `O que pouca gente percebe sobre ${focus}`,
+    fact: `Antes de aceitar qualquer afirmação sobre ${focus}, vale conferir a fonte original e o contexto. Essa atenção aos detalhes faz diferença em ${profile.label.toLowerCase()} e rende boas conversas na comunidade. Complete com um fato verificado antes de publicar.`,
+    topic: focus,
+  };
 }
 
-function buildTemplateCuriosity({ category = 'geek', topic = '' }) {
-  const seed = pickCuriositySeed(category);
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+function buildTemplateCuriosity({ category, topic = '' }, profile) {
+  const safeCategory = categoryOf(profile, category);
+  const seed = pickCuriositySeed(safeCategory, topic, profile);
+  const label = labelOf(profile, safeCategory);
   const focus = topic.trim() ? trimSentence(topic, 70) : seed.topic;
   const headline = topic.trim()
-    ? `Curiosidade geek: ${trimSentence(topic, 62)}`
+    ? `Curiosidade sobre ${trimSentence(topic, 62)}`
     : seed.headline;
   const fact = seed.fact;
-  const hashtags = hashtagsFor({ format: 'Notícia' }, [{ category }]);
+  const hashtags = hashtagsFor({ format: 'Notícia' }, [{ category: safeCategory }], profile);
   const caption = [
     `🧠 ${headline}`,
     '',
@@ -276,13 +246,13 @@ function buildTemplateCuriosity({ category = 'geek', topic = '' }) {
     '',
     topic.trim() ? `Tema: ${focus}.` : `Área: ${titleCase(label)}.`,
     '',
-    'Você já sabia dessa? Comenta aqui e manda pra quem curte cultura geek.',
+    `Você já sabia dessa? Comenta aqui e ${profile.cta}.`,
     '',
     hashtags,
   ].join('\n');
 
   const artPrompt = [
-    'Editorial Instagram cover, 1080x1350, dark premium geek aesthetic, bold headline space, coral and magenta glow, subtle grain, clean composition,',
+    `Editorial Instagram cover, 1080x1350, ${profile.visualStyle}, bold headline space, clean composition,`,
     `abstract original illustration inspired by ${label}, theme: ${focus}, no copyrighted characters, no logos, no text baked into image.`,
   ].join(' ');
 
@@ -297,20 +267,21 @@ function buildTemplateCuriosity({ category = 'geek', topic = '' }) {
   };
 }
 
-async function generateCuriosityWithOpenRouter({ category = 'geek', topic = '' }, fallback) {
+async function generateCuriosityWithOpenRouter({ category, topic = '' }, fallback, profile) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const label = labelOf(profile, category);
   const prompt = [
-    'Você é editor de uma página brasileira de cultura geek no Instagram.',
-    'Crie UMA curiosidade interessante e verificável, sem depender de notícia de RSS.',
+    `Você é editor da página brasileira ${profile.brandName} (@${profile.handle}), especializada em ${profile.label}.`,
+    `Tom: ${profile.tone}. Público: ${profile.audience}. CTA preferido: ${profile.cta}.`,
+    'Crie UMA curiosidade interessante e verificável, estritamente dentro da categoria e do nicho informados, sem depender de notícia de RSS.',
     'Não invente números específicos, datas exatas, citações ou fatos incertos. Se não tiver certeza, escolha uma curiosidade geral segura.',
     'Responda SOMENTE com JSON válido: {"headline":"...","fact":"...","caption":"...","hashtags":"...","artPrompt":"..."}',
     '',
     `Categoria: ${label}`,
     `Tema opcional: ${topic || 'livre dentro da categoria'}`,
     'caption: texto pronto para Instagram, curto, com gancho e CTA; não inclua hashtags dentro da legenda.',
-    'hashtags: 8 a 10 hashtags separadas por espaço.',
+    `hashtags: 8 a 10 hashtags separadas por espaço, incluindo ${profile.signatureTags.join(' ') || 'hashtags do nicho'}.`,
     'artPrompt: prompt em inglês para capa 1080x1350, sem personagens/logos protegidos e sem texto embutido.',
     '',
     `Referência de estilo: ${JSON.stringify(fallback).slice(0, 900)}`,
@@ -322,7 +293,7 @@ async function generateCuriosityWithOpenRouter({ category = 'geek', topic = '' }
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': process.env.OPENROUTER_SITE_URL ?? 'http://localhost:5173',
-      'X-Title': 'Nexo Geek',
+      'X-Title': profile.brandName,
     },
     body: JSON.stringify({
       model: process.env.OPENROUTER_EDITORIAL_MODEL ?? 'openai/gpt-4o-mini',
@@ -338,12 +309,13 @@ async function generateCuriosityWithOpenRouter({ category = 'geek', topic = '' }
 }
 
 export async function generateCuriosity(input = {}) {
-  const category = Object.hasOwn(categoryLabels, input.category) ? input.category : 'geek';
+  const profile = await getEditorialProfile();
+  const category = categoryOf(profile, input.category);
   const topic = String(input.topic ?? '').trim().slice(0, 120);
-  const fallback = buildTemplateCuriosity({ category, topic });
+  const fallback = buildTemplateCuriosity({ category, topic }, profile);
   if (!process.env.OPENROUTER_API_KEY) return fallback;
   try {
-    const generated = await generateCuriosityWithOpenRouter({ category, topic }, fallback);
+    const generated = await generateCuriosityWithOpenRouter({ category, topic }, fallback, profile);
     if (!generated) return fallback;
     return {
       headline: trimSentence(generated.headline || fallback.headline, 90),
@@ -362,64 +334,8 @@ export async function generateCuriosity(input = {}) {
   }
 }
 
-const comparisonCriteria = {
-  anime: ['História e ritmo', 'Construção de mundo', 'Personagens', 'Animação e trilha', 'Episódios filler', 'Legado'],
-  games: ['Gameplay', 'Exclusivos', 'História e campanha', 'Serviços e assinatura', 'Desempenho', 'Preço e custo'],
-  cinema: ['Roteiro', 'Elenco e atuação', 'Ritmo e direção', 'Efeitos e visual', 'Trilha sonora', 'Impacto cultural'],
-  comics: ['Roteiro', 'Arte', 'Personagens', 'Universo compartilhado', 'Acessibilidade', 'Adaptações'],
-  tech: ['Desempenho', 'Design e construção', 'Software e recursos', 'Bateria e autonomia', 'Ecossistema', 'Preço'],
-  geek: ['Originalidade', 'Impacto cultural', 'Personagens', 'Acessibilidade', 'Comunidade', 'Legado'],
-};
-
-// Comparativos prontos para pares populares. Os textos usam {left}/{right}
+// Comparativos prontos vêm do perfil ativo. Os textos usam {left}/{right}
 // para continuarem corretos mesmo quando o usuário inverte a ordem.
-const comparisonSeeds = [
-  {
-    category: 'games',
-    left: 'PlayStation 5',
-    right: 'Xbox Series X',
-    headline: '{left} x {right}: qual console combina com você?',
-    summary: 'Os dois são consoles de nova geração, com jogos em alta qualidade e carregamentos curtos. A escolha passa menos pelo hardware e mais pelo catálogo, serviço e custo.',
-    criteria: [
-      { label: 'Exclusivos', left: 'Franquias single-player e experiências cinematográficas são o principal diferencial.', right: 'Menos exclusivos de peso, mas com estúdios variados e lançamentos no Game Pass.', winner: 'left' },
-      { label: 'Serviços e assinatura', left: 'Tem catálogo próprio, porém sem lançamentos first-party no dia um.', right: 'O Game Pass inclui jogos first-party no lançamento e uma biblioteca enorme.', winner: 'right' },
-      { label: 'Retrocompatibilidade', left: 'Roda a biblioteca de PS4 com melhorias.', right: 'Abre jogos de várias gerações Xbox.', winner: 'right' },
-      { label: 'Desempenho', left: 'SSD rápido e carregamentos curtos.', right: 'Hardware potente e boa entrega de taxa de quadros.', winner: 'tie' },
-      { label: 'Preço e custo', left: 'Console e jogos caros no Brasil, com promoções pontuais.', right: 'A assinatura reduz o custo por jogo, mas o console também é caro.', winner: 'tie' },
-    ],
-    verdict: 'Se exclusivos narrativos pesam mais, {left} é a escolha natural. Se você quer testar muitos jogos pagando menos por título, {right} e o Game Pass fazem mais sentido. O vencedor depende do seu jeito de jogar.',
-  },
-  {
-    category: 'anime',
-    left: 'Naruto',
-    right: 'One Piece',
-    headline: '{left} x {right}: duas eras dos animes de aventura',
-    summary: 'Duas obras gigantes do shounen com propostas diferentes: uma história concluída e outra em andamento, ambas com fandoms enormes e influência duradoura.',
-    criteria: [
-      { label: 'História e conclusão', left: 'Trama fechada, com começo, meio e fim definidos.', right: 'História em andamento, com mistérios e arcos novos.', winner: 'tie' },
-      { label: 'Construção de mundo', left: 'Mundo ninja com aldeias, clãs e sistema de poder bem delimitado.', right: 'Mares, ilhas e tripulações em expansão constante.', winner: 'tie' },
-      { label: 'Personagens', left: 'Núcleo menor, com arcos de evolução marcantes.', right: 'Elenco enorme, com destaque para diferentes tripulações.', winner: 'tie' },
-      { label: 'Episódios filler', left: 'Tem blocos de filler e flashbacks que podem quebrar o ritmo.', right: 'Episódios e arcos longos, com pausas e recapitulações.', winner: 'tie' },
-      { label: 'Legado', left: 'Influenciou uma geração de animes, jogos e cosplays.', right: 'É um dos maiores fenômenos de longa duração do mercado.', winner: 'tie' },
-    ],
-    verdict: 'Naruto é a escolha para quem quer uma jornada completa e um sistema de poder fechado. One Piece é para quem gosta de aventura longa e mundo em expansão. Comparar os dois é comparar dois modelos de shounen, não dois erros e acertos.',
-  },
-  {
-    category: 'comics',
-    left: 'Marvel',
-    right: 'DC',
-    headline: '{left} x {right}: qual universo tem a sua cara?',
-    summary: 'As duas maiores editoras de super-heróis dos EUA têm abordagens diferentes: uma aposta em universo compartilhado e humor; a outra em ícones e tons variados.',
-    criteria: [
-      { label: 'Universo compartilhado', left: 'Continuidade interligada e eventos que atravessam várias séries.', right: 'Universo com continuidade, mas menos dependente de eventos para entender cada herói.', winner: 'left' },
-      { label: 'Personagens', left: 'Heróis populares e presença forte no cinema.', right: 'Ícones fundadores do gênero, como Superman, Batman e Mulher-Maravilha.', winner: 'tie' },
-      { label: 'Arte e gêneros', left: 'Super-heróis, espionagem, cosmic e humor.', right: 'Do noir do Batman ao horror do Monstro do Pântano.', winner: 'right' },
-      { label: 'Acessibilidade', left: 'Eventos enormes podem exigir leitura prévia.', right: 'Séries solo e graphic novels facilitam começar.', winner: 'right' },
-      { label: 'Adaptações', left: 'Universo cinematográfico consolidado e serializado.', right: 'Filmes e séries com tons e continuidades independentes.', winner: 'tie' },
-    ],
-    verdict: 'Marvel entrega escala e interligação; DC oferece ícones e histórias solo que funcionam como porta de entrada. Para começar, escolha pelo personagem que te chama mais atenção, não pela editora.',
-  },
-];
 
 function normalizeComparisonName(value) {
   return String(value ?? '')
@@ -442,9 +358,9 @@ function swapWinner(winner) {
   return 'tie';
 }
 
-function findComparisonSeed(left, right) {
+function findComparisonSeed(left, right, seeds = []) {
   const pair = `${normalizeComparisonName(left)}|${normalizeComparisonName(right)}`;
-  for (const seed of comparisonSeeds) {
+  for (const seed of seeds) {
     if (`${normalizeComparisonName(seed.left)}|${normalizeComparisonName(seed.right)}` === pair) {
       return { seed, swapped: false };
     }
@@ -470,8 +386,9 @@ function composeComparison({
   artPrompt,
   provider,
   notes,
-}) {
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+}, profile) {
+  const safeCategory = categoryOf(profile, category);
+  const label = labelOf(profile, safeCategory);
   const cleanCriteria = (Array.isArray(criteria) ? criteria : [])
     .slice(0, 6)
     .map((criterion, index) => ({
@@ -480,13 +397,13 @@ function composeComparison({
       right: trimSentence(criterion?.right || 'Sem informação conferida.', 260),
       winner: ['left', 'right', 'tie'].includes(criterion?.winner) ? criterion.winner : 'tie',
     }));
-  const finalCriteria = cleanCriteria.length ? cleanCriteria : comparisonCriteria.geek.map((criterionLabel) => ({
+  const finalCriteria = cleanCriteria.length ? cleanCriteria : criteriaOf(profile, safeCategory).map((criterionLabel) => ({
     label: criterionLabel,
     left: 'Complete com um fato conferido.',
     right: 'Complete com um fato conferido.',
     winner: 'tie',
   }));
-  const finalHashtags = String(hashtags || hashtagsFor({ format: 'Comparativo' }, [{ category }])).trim();
+  const finalHashtags = String(hashtags || hashtagsForProfile(profile, { category: safeCategory, format: 'Comparativo' })).trim();
   const finalHeadline = trimSentence(headline || `${left} x ${right}: qual escolher?`, 90);
   const finalSummary = trimSentence(summary || `Comparativo entre ${left} e ${right} em ${label}.`, 320);
   const finalVerdict = trimSentence(verdict || 'A escolha depende do que você valoriza. Compare os critérios e decida pelo seu perfil.', 480);
@@ -540,8 +457,8 @@ function composeComparison({
   ].join('\n');
 
   const defaultArtPrompt = [
-    'Editorial comparison graphic, 1080x1350, split screen composition, premium geek culture magazine style,',
-    'dark charcoal background, bold modern typography area at the top, glowing coral and magenta accents, subtle grain,',
+    `Editorial comparison graphic, 1080x1350, split screen composition, ${profile.visualStyle},`,
+    'bold modern typography area at the top,',
     `left side theme: ${left}, right side theme: ${right}, category: ${label}, original abstract illustration,`,
     'no copyrighted characters, no recognizable faces, no logos, no text baked into the image, no watermarks, high contrast, clean layout.',
   ].join(' ');
@@ -553,7 +470,7 @@ function composeComparison({
   const finalScript = String(script || '').trim();
 
   return {
-    category,
+    category: safeCategory,
     left,
     right,
     headline: finalHeadline,
@@ -570,8 +487,9 @@ function composeComparison({
   };
 }
 
-function buildTemplateComparison({ category, left, right }) {
-  const found = findComparisonSeed(left, right);
+function buildTemplateComparison({ category, left, right }, profile) {
+  const safeCategory = categoryOf(profile, category);
+  const found = findComparisonSeed(left, right, profile.comparisonSeeds);
   if (found) {
     const { seed, swapped } = found;
     return composeComparison({
@@ -589,11 +507,11 @@ function buildTemplateComparison({ category, left, right }) {
       verdict: fillComparisonText(seed.verdict, left, right),
       provider: 'template',
       notes: 'Comparativo montado com um modelo local verificado. Confira os detalhes e atualize o que tiver mudado.',
-    });
+    }, profile);
   }
 
-  const labels = comparisonCriteria[category] ?? comparisonCriteria.geek;
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const labels = criteriaOf(profile, safeCategory);
+  const label = labelOf(profile, safeCategory);
   const criteria = labels.map((criterion) => ({
     label: criterion,
     left: `Ponto forte de ${left} em ${criterion.toLowerCase()}: complete com um fato conferido.`,
@@ -611,16 +529,18 @@ function buildTemplateComparison({ category, left, right }) {
     verdict: `Não existe vencedor universal entre ${left} e ${right}. A melhor escolha depende do que você valoriza: custo, história, desempenho ou comunidade.`,
     provider: 'template',
     notes: 'Modelo local criou a estrutura do comparativo. Preencha os critérios com fatos conferidos antes de publicar.',
-  });
+  }, profile);
 }
 
-async function generateComparisonWithOpenRouter({ category, left, right }, fallback) {
+async function generateComparisonWithOpenRouter({ category, left, right }, fallback, profile) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
-  const label = categoryLabels[category] ?? categoryLabels.geek;
+  const label = labelOf(profile, category);
   const prompt = [
-    'Você é editor de uma página brasileira de cultura geek no Instagram.',
-    'Monte um comparativo claro, útil e honesto entre dois lados. Não invente fatos, números, datas ou declarações.',
+    `Você é editor da página brasileira ${profile.brandName} (@${profile.handle}), especializada em ${profile.label}.`,
+    `Tom: ${profile.tone}. Público: ${profile.audience}. CTA preferido: ${profile.cta}.`,
+    'Monte um comparativo claro, útil e honesto entre exatamente os dois lados informados abaixo. Nunca substitua os nomes por outros exemplos.',
+    'Não invente fatos, números, datas ou declarações.',
     'Quando não tiver certeza de um dado específico, use uma avaliação qualitativa e segura em vez de inventar.',
     'Não copie textos de terceiros. Escreva com palavras próprias.',
     '',
@@ -634,7 +554,7 @@ async function generateComparisonWithOpenRouter({ category, left, right }, fallb
     '- winner: "left", "right" ou "tie" em cada critério.',
     '- verdict: veredito equilibrado, explicando para qual perfil cada lado faz mais sentido.',
     '- caption: legenda pronta para Instagram, com gancho, contexto, veredito e CTA. Sem hashtags dentro da legenda.',
-    '- hashtags: 8 a 10 hashtags separadas por espaço.',
+    `- hashtags: 8 a 10 hashtags separadas por espaço, incluindo ${profile.signatureTags.join(' ') || 'hashtags do nicho'}.`,
     '- carousel: 5 a 7 slides curtos, com um critério por slide quando possível.',
     '- script: roteiro de Reel de 30 segundos em cenas, com narração e visual.',
     '- artPrompt: prompt em inglês para capa 1080x1350 em split screen, sem personagens, rostos, logos protegidos ou texto embutido.',
@@ -652,7 +572,7 @@ async function generateComparisonWithOpenRouter({ category, left, right }, fallb
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
       'HTTP-Referer': process.env.OPENROUTER_SITE_URL ?? 'http://localhost:5173',
-      'X-Title': 'Nexo Geek',
+      'X-Title': profile.brandName,
     },
     body: JSON.stringify({
       model: process.env.OPENROUTER_EDITORIAL_MODEL ?? 'openai/gpt-4o-mini',
@@ -668,7 +588,8 @@ async function generateComparisonWithOpenRouter({ category, left, right }, fallb
 }
 
 export async function generateComparison(input = {}) {
-  const category = Object.hasOwn(categoryLabels, input.category) ? input.category : 'geek';
+  const profile = await getEditorialProfile();
+  const category = categoryOf(profile, input.category);
   const left = trimSentence(String(input.left ?? '').trim(), 80);
   const right = trimSentence(String(input.right ?? '').trim(), 80);
   if (!left || !right) throw new Error('Informe os dois lados do comparativo.');
@@ -676,12 +597,12 @@ export async function generateComparison(input = {}) {
     throw new Error('Escolha dois lados diferentes para comparar.');
   }
 
-  const fallback = buildTemplateComparison({ category, left, right });
+  const fallback = buildTemplateComparison({ category, left, right }, profile);
   const effectiveCategory = fallback.category || category;
   if (!process.env.OPENROUTER_API_KEY) return fallback;
 
   try {
-    const generated = await generateComparisonWithOpenRouter({ category: effectiveCategory, left, right }, fallback);
+    const generated = await generateComparisonWithOpenRouter({ category: effectiveCategory, left, right }, fallback, profile);
     if (!generated) return fallback;
     return composeComparison({
       category: effectiveCategory,
@@ -700,7 +621,7 @@ export async function generateComparison(input = {}) {
       artPrompt: generated.artPrompt || fallback.artPrompt,
       provider: 'openrouter',
       notes: 'Comparativo gerado com IA. Confira cada critério e o veredito antes de publicar.',
-    });
+    }, profile);
   } catch (error) {
     return {
       ...fallback,

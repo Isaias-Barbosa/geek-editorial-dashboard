@@ -1,3 +1,4 @@
+import { useEditorial } from '../editorial';
 import type { InstagramStatus } from '../types';
 
 type SidebarProps = {
@@ -19,10 +20,14 @@ const navigation = [
 ];
 
 export function Sidebar({ currentView, onChangeView, instagram, onOpenCommands }: SidebarProps) {
+  const { profile } = useEditorial();
   const connected = Boolean(instagram?.configured);
   return (
     <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">N</span><span>NEXO<br />GEEK</span></div>
+      <div className="brand">
+        <span className="brand-mark">{profile.initials.slice(0, 1)}</span>
+        <span>{profile.brandWords[0]}<br />{profile.brandWords[1]}</span>
+      </div>
       {onOpenCommands ? (
         <button className="sidebar-command" onClick={onOpenCommands} type="button" title="Paleta de comandos (Ctrl+K)">
           <span>⌕</span> Buscar / comandos <kbd>Ctrl K</kbd>

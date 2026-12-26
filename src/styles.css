@@ -21,9 +21,9 @@ body {
   margin: 0;
   min-width: 320px;
   background:
-    radial-gradient(ellipse 46% 34% at 82% -4%, rgba(166, 107, 255, .24), transparent 70%),
-    radial-gradient(ellipse 38% 30% at 16% 12%, rgba(41, 228, 255, .12), transparent 70%),
-    radial-gradient(ellipse 50% 40% at 55% 100%, rgba(255, 93, 115, .10), transparent 70%),
+    radial-gradient(ellipse 46% 34% at 82% -4%, var(--glow-violet, rgba(166, 107, 255, .24)), transparent 70%),
+    radial-gradient(ellipse 38% 30% at 16% 12%, var(--glow-cyan, rgba(41, 228, 255, .12)), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 55% 100%, var(--glow-coral, rgba(255, 93, 115, .10)), transparent 70%),
     var(--ink);
   background-attachment: fixed;
 }
@@ -33,7 +33,7 @@ button { font: inherit; }
 .app-shell.focus-mode .sidebar { opacity: 0; pointer-events: none; border-right-width: 0; }
 .sidebar { border-right: 1px solid rgba(255, 255, 255, .07); padding: 28px 16px 20px; display: flex; flex-direction: column; background: linear-gradient(180deg, rgba(18, 18, 28, .92), rgba(10, 10, 16, .88)); backdrop-filter: blur(18px); transition: opacity .2s ease; }
 .brand { display: flex; align-items: center; gap: 11px; font-size: 13px; line-height: .85; font-weight: 800; letter-spacing: .09em; padding: 0 10px 24px; }
-.brand-mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: linear-gradient(135deg, var(--lime), var(--cyan)); color: #08090f; font-size: 19px; box-shadow: 0 6px 22px rgba(200, 255, 77, .26); }
+.brand-mark { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: linear-gradient(135deg, var(--lime), var(--cyan)); color: #08090f; font-size: 19px; box-shadow: 0 6px 22px var(--glow-lime, rgba(200, 255, 77, .26)); }
 .sidebar-command { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid rgba(255, 255, 255, .10); background: rgba(255, 255, 255, .04); color: #b8b4c8; border-radius: 10px; padding: 9px 10px; font-size: 11px; cursor: pointer; margin-bottom: 20px; }
 .sidebar-command:hover { border-color: rgba(200, 255, 77, .4); color: #fff; }
 .sidebar-command span { color: var(--lime); font-size: 14px; }
@@ -885,3 +885,12 @@ code { background: #2a2633; padding: 1px 4px; border-radius: 4px; color: #ffb39f
   .phone-preview { max-width: 100%; }
   .preview-notes { width: 100%; }
 }
+
+/* Perfil editorial (white-label) */
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.preset-card { text-align: left; padding: 12px 13px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); color: #ece8f5; cursor: pointer; display: grid; gap: 4px; transition: border-color .15s ease, transform .15s ease, background .15s ease; }
+.preset-card:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.22); }
+.preset-card.active { border-color: var(--lime); background: linear-gradient(135deg, color-mix(in srgb, var(--lime) 16%, transparent), color-mix(in srgb, var(--cyan) 8%, transparent)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--lime) 35%, transparent); }
+.preset-card strong { font-size: 12px; }
+.preset-card small { color: #a9a3bb; font-size: 10px; line-height: 1.4; }
+.settings-divider { height: 1px; background: rgba(255,255,255,.08); margin: 18px 0; }

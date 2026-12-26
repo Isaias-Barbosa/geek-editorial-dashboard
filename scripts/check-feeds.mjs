@@ -1,12 +1,15 @@
 import Parser from 'rss-parser';
-import { sources } from '../server/sources.mjs';
+import { buildProfile } from '../server/profiles.mjs';
+
+const niche = process.argv[2] || process.env.EDITORIAL_NICHE || 'geek';
+const profile = buildProfile({ niche });
 
 const parser = new Parser({
   timeout: 20_000,
-  headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NexoGeek/1.0)' },
+  headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EditorialDashboard/1.0)' },
 });
 
-const feeds = sources.filter((source) => source.type === 'rss' && source.status === 'active');
+const feeds = profile.sources.filter((source) => source.type === 'rss' && source.status === 'active');
 const limit = Number(process.env.CONCURRENCY ?? 6);
 let cursor = 0;
 const results = new Array(feeds.length);

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { sql } from './db.mjs';
 import { ensureSchema } from './migrate.mjs';
-import { scoreRelevance } from './relevance.mjs';
-import { sources } from './sources.mjs';
+import { RELEVANCE_THRESHOLD, scoreRelevance } from './relevance.mjs';
+import { getEditorialProfile } from './settings.mjs';
 
 function requireDatabase() {
   if (!sql) throw new Error('Banco de dados não configurado.');
@@ -40,10 +40,12 @@ const contentProjection = sql`
     WHERE cs.content_item_id = content_items.id) AS sources
 `;
 
-export async function ensureSources() {
+export async function ensureSources(profile = null) {
   const database = requireDatabase();
+  profile ??= await getEditorialProfile();
   await ensureSchema();
-  await Promise.all(sources.map((source) => database`
+  const slugs = profile.sources.map((source) => source.id);
+  await Promise.all(profile.sources.map((source) => database`
     INSERT INTO news_sources (slug, name, source_type, role, feed_url, language, is_active, category, region, website)
     VALUES (
       ${source.id},
@@ -69,6 +71,42 @@ export async function ensureSources() {
       website = EXCLUDED.website,
       updated_at = NOW()
   `));
+  // Trocar de nicho desativa as fontes antigas sem apagar pautas nem manchetes.
+  await database`
+    UPDATE news_sources
+    SET is_active = FALSE, updated_at = NOW()
+    WHERE NOT (slug = ANY(${slugs}::text[])) AND is_active = TRUE
+  `;
+}
+
+export async function rescoreActiveSourceItems(profile = null) {
+  const database = requireDatabase();
+  profile ??= await getEditorialProfile();
+  const rows = await database`
+    SELECT source_items.id, source_items.title, source_items.summary, source_items.categories, news_sources.category
+    FROM source_items
+    JOIN news_sources ON news_sources.id = source_items.source_id
+    WHERE news_sources.is_active = TRUE
+  `;
+  const scored = rows.map((row) => ({
+    id: row.id,
+    score: scoreRelevance({
+      title: row.title,
+      summary: row.summary,
+      categories: row.categories,
+      category: row.category,
+    }, profile),
+  }));
+  for (let offset = 0; offset < scored.length; offset += 200) {
+    const batch = scored.slice(offset, offset + 200);
+    await database`
+      UPDATE source_items si
+      SET relevance_score = x.score
+      FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS x(id TEXT, score INTEGER)
+      WHERE si.id = x.id::uuid
+    `;
+  }
+  return scored.length;
 }
 
 export async function listSourceRows() {
@@ -96,8 +134,9 @@ export async function listSourceRows() {
   `;
 }
 
-export async function storeSourceItems(sourceSlug, items) {
+export async function storeSourceItems(sourceSlug, items, profile = null) {
   const database = requireDatabase();
+  profile ??= await getEditorialProfile();
   const [source] = await database`SELECT id, category FROM news_sources WHERE slug = ${sourceSlug}`;
   if (!source) throw new Error('Fonte não encontrada no banco de dados.');
 
@@ -120,7 +159,7 @@ export async function storeSourceItems(sourceSlug, items) {
         summary: item.summary,
         categories: item.categories,
         category: source.category,
-      }),
+      }, profile),
     });
   }
 
@@ -196,7 +235,7 @@ export async function listRadarItems({ sourceSlug = null, category = null, onlyU
     JOIN news_sources ON news_sources.id = source_items.source_id
     WHERE source_items.is_ignored = FALSE
       AND news_sources.is_active = TRUE
-      AND (${includeAll}::boolean = TRUE OR source_items.relevance_score >= 35)
+      AND (${includeAll}::boolean = TRUE OR source_items.relevance_score >= ${RELEVANCE_THRESHOLD})
       AND (${sourceSlug}::text IS NULL OR news_sources.slug = ${sourceSlug})
       AND (${category}::text IS NULL OR news_sources.category = ${category})
       AND (${onlyUnused}::boolean = FALSE OR NOT EXISTS (
@@ -491,9 +530,9 @@ export async function getStats() {
       (SELECT COUNT(*)::int FROM content_items WHERE status = 'approved') AS "approved",
       (SELECT COUNT(*)::int FROM content_items WHERE status = 'scheduled') AS "scheduled",
       (SELECT COUNT(*)::int FROM content_items WHERE status = 'published') AS "published",
-      (SELECT COUNT(*)::int FROM source_items WHERE relevance_score >= 35) AS "radarTotal",
-      (SELECT COUNT(*)::int FROM source_items WHERE relevance_score < 35) AS "radarHidden",
-      (SELECT COUNT(*)::int FROM source_items WHERE discovered_at > NOW() - INTERVAL '24 hours' AND relevance_score >= 35) AS "radarNew",
+      (SELECT COUNT(*)::int FROM source_items si JOIN news_sources ns ON ns.id = si.source_id WHERE si.relevance_score >= ${RELEVANCE_THRESHOLD} AND ns.is_active = TRUE) AS "radarTotal",
+      (SELECT COUNT(*)::int FROM source_items si JOIN news_sources ns ON ns.id = si.source_id WHERE si.relevance_score < ${RELEVANCE_THRESHOLD} AND ns.is_active = TRUE) AS "radarHidden",
+      (SELECT COUNT(*)::int FROM source_items si JOIN news_sources ns ON ns.id = si.source_id WHERE si.discovered_at > NOW() - INTERVAL '24 hours' AND si.relevance_score >= ${RELEVANCE_THRESHOLD} AND ns.is_active = TRUE) AS "radarNew",
       (SELECT COUNT(*)::int FROM news_sources WHERE is_active = TRUE) AS "activeSources"
   `;
   const byFormat = await database`

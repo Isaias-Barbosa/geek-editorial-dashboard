@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useEditorial } from '../editorial';
 
 type InstagramPreviewProps = {
   caption: string;
@@ -16,9 +17,11 @@ export function InstagramPreview({
   hashtags,
   imageUrls,
   title,
-  username = 'nexogeek2026',
+  username,
   videoUrl,
 }: InstagramPreviewProps) {
+  const { profile } = useEditorial();
+  const handle = username || profile.handle;
   const [slide, setSlide] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [liked, setLiked] = useState(false);
@@ -38,10 +41,10 @@ export function InstagramPreview({
       <div className="phone-notch" aria-hidden="true" />
       <div className="phone-screen">
         <div className="ig-header">
-          <span className="ig-avatar">NG</span>
+          <span className="ig-avatar">{profile.initials}</span>
           <div className="ig-identity">
-            <strong>{username}</strong>
-            <small>Nexo Geek · Brasil</small>
+            <strong>{handle}</strong>
+            <small>{profile.brandName} · {profile.country}</small>
           </div>
           <span className="ig-more" aria-hidden="true">•••</span>
         </div>
@@ -91,7 +94,7 @@ export function InstagramPreview({
           </div>
 
           <div className="ig-caption">
-            <strong>{username}</strong>{' '}
+            <strong>{handle}</strong>{' '}
             {visibleCaption || <span className="ig-caption-placeholder">Sua legenda aparece aqui…</span>}
             {longCaption ? (
               <button className="ig-more-text" onClick={() => setExpanded((v) => !v)} type="button">

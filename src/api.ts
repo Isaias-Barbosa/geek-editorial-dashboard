@@ -3,6 +3,8 @@ import type {
   AutomationConfig,
   ComparisonResult,
   ContentFormat,
+  EditorialPreset,
+  EditorialProfile,
   ContentItem,
   ContentStatus,
   HealthStatus,
@@ -144,7 +146,29 @@ export async function loadContent() {
 }
 
 export async function loadSources() {
-  return request<{ sources: NewsSource[]; categories: Record<string, string> }>('/api/sources');
+  return request<{ sources: NewsSource[]; categories: Record<string, string>; categoryOrder?: string[] }>('/api/sources');
+}
+
+export async function loadEditorial() {
+  return request<{ profile: EditorialProfile; presets: EditorialPreset[] }>('/api/editorial');
+}
+
+export async function saveEditorial(input: {
+  niche?: string;
+  brandName?: string;
+  handle?: string;
+  country?: string;
+  topics?: string | string[];
+  customKeywords?: string | string[];
+  customExcludeKeywords?: string | string[];
+  customFeeds?: Array<{ name?: string; url: string; category?: string }>;
+}) {
+  const payload = await request<{ profile: EditorialProfile }>('/api/editorial', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return payload.profile;
 }
 
 export async function loadRadar(params: { category?: string; source?: string; unused?: boolean; includeAll?: boolean; limit?: number } = {}) {

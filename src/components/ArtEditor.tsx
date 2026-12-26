@@ -14,6 +14,7 @@ import {
 } from 'react-konva';
 import type Konva from 'konva';
 import { uploadMedia } from '../api';
+import { useEditorial } from '../editorial';
 import type { ArtDocument, ArtGradient, ArtObject, ArtObjectType, ArtPage, ArtResult } from '../types';
 
 type ArtEditorProps = {
@@ -172,12 +173,15 @@ function buildTemplate(
   headline: string,
   caption: string,
   hashtags: string,
+  brandName = 'NEXO GEEK',
+  brandLabel = 'CULTURA POP',
 ): Pick<ArtPage, 'background' | 'backgroundGradient' | 'showGrid' | 'snapEnabled' | 'objects'> {
   const title = headline.trim() || 'Sua manchete aqui';
   const description = caption.trim()
     ? caption.trim().slice(0, 180)
     : 'Uma chamada curta para acompanhar a manchete.';
-  const footer = hashtags.trim() || 'NEXO GEEK';
+  const brand = brandName.trim().toUpperCase() || 'NEXO GEEK';
+  const footer = hashtags.trim() || brand;
   const pad = Math.round(width * 0.07);
   const objects: ArtObject[] = [];
   const common = { showGrid: true, snapEnabled: true };
@@ -194,7 +198,7 @@ function buildTemplate(
         width: split - pad * 1.6,
         height: 0,
         fill: '#8b1f8f',
-        text: 'NEXO GEEK',
+        text: brand,
         fontSize: 24,
         fontFamily: 'DM Mono',
         fontStyle: 'bold',
@@ -384,7 +388,7 @@ function buildTemplate(
       width: width - pad * 2,
       height: 0,
       fill: '#ffb39f',
-      text: 'NEXO GEEK · CULTURA POP',
+      text: `${brand} · ${brandLabel.toUpperCase()}`,
       fontSize: 26,
       fontFamily: 'DM Mono',
       fontStyle: 'bold',
@@ -443,6 +447,8 @@ function buildInitialDocument(input: {
   headline?: string;
   caption?: string;
   hashtags?: string;
+  brandName?: string;
+  brandLabel?: string;
 }): ArtDocument {
   const source = input.initialDocument;
   if (source && source.version === 1 && Array.isArray(source.pages) && source.pages.length) {
@@ -483,7 +489,7 @@ function buildInitialDocument(input: {
     };
   }
 
-  const template = buildTemplate('cover', width, height, input.headline ?? '', input.caption ?? '', input.hashtags ?? '');
+  const template = buildTemplate('cover', width, height, input.headline ?? '', input.caption ?? '', input.hashtags ?? '', input.brandName, input.brandLabel);
   return {
     version: 1,
     width,
@@ -617,12 +623,17 @@ export function ArtEditor({
   onClose,
   onApply,
 }: ArtEditorProps) {
+  const { profile } = useEditorial();
+  const brandName = profile.brandName.toUpperCase();
+  const brandLabel = profile.label.toUpperCase();
   const [doc, setDoc] = useState<ArtDocument>(() => buildInitialDocument({
     initialDocument,
     initialImageUrls,
     headline,
     caption,
     hashtags,
+    brandName,
+    brandLabel,
   }));
   const [activePageId, setActivePageId] = useState(() => doc.pages[0]?.id ?? '');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1011,7 +1022,7 @@ export function ArtEditor({
     } else if (preset === 'label') {
       addObject({
         ...base,
-        text: 'NEXO GEEK',
+        text: brandName,
         fontSize: 30,
         fontFamily: 'DM Mono',
         fontStyle: 'bold',
@@ -1129,7 +1140,7 @@ export function ArtEditor({
 
   function applyTemplate(kind: TemplateId) {
     if (!page) return;
-    const template = buildTemplate(kind, doc.width, doc.height, headline, caption, hashtags);
+    const template = buildTemplate(kind, doc.width, doc.height, headline, caption, hashtags, brandName, brandLabel);
     updatePage(page.id, (current) => ({ ...current, ...template, backgroundImage: null }));
     setSelectedId(null);
     const preset = templatePresets.find((entry) => entry.id === kind);

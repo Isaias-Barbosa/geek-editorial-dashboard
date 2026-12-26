@@ -1,15 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { generateCuriosity } from '../api';
+import { useEditorial } from '../editorial';
 import type { CuriosityResult } from '../types';
-
-const categories = [
-  ['anime', 'Anime e mangá'],
-  ['games', 'Games'],
-  ['cinema', 'Cinema e séries'],
-  ['comics', 'Quadrinhos'],
-  ['tech', 'Tecnologia'],
-  ['geek', 'Cultura pop'],
-];
 
 type CuriosityGeneratorProps = {
   onCreateContent: (curiosity: CuriosityResult) => Promise<void>;
@@ -17,13 +9,20 @@ type CuriosityGeneratorProps = {
 };
 
 export function CuriosityGenerator({ onCreateContent, embedded = false }: CuriosityGeneratorProps) {
-  const [category, setCategory] = useState('anime');
+  const { profile } = useEditorial();
+  const categories = profile.categories.filter((category) => category.id !== 'official');
+  const defaultCategory = categories[0]?.id ?? profile.categoryOrder[0] ?? 'geral';
+  const [category, setCategory] = useState(defaultCategory);
   const [topic, setTopic] = useState('');
   const [result, setResult] = useState<CuriosityResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!categories.some((item) => item.id === category)) setCategory(defaultCategory);
+  }, [categories, category, defaultCategory]);
 
   async function handleGenerate() {
     setLoading(true);
@@ -68,8 +67,8 @@ export function CuriosityGenerator({ onCreateContent, embedded = false }: Curios
         <header className="curiosity-heading">
           <div>
             <p className="eyebrow">GERADOR DE CURIOSIDADES</p>
-            <h2>Um fato geek que ninguém esperava</h2>
-            <p>Pautas que não dependem do radar: escolha uma categoria, opcionalmente um tema, e gere um gancho de curiosidade para anime, games, cinema, HQs e cultura pop.</p>
+            <h2>Um fato que ninguém esperava</h2>
+            <p>Pautas que não dependem do radar: escolha uma categoria, opcionalmente um tema, e gere um gancho de curiosidade para {profile.label.toLowerCase()}.</p>
           </div>
           <span className="curiosity-badge">Sem RSS</span>
         </header>
@@ -79,14 +78,14 @@ export function CuriosityGenerator({ onCreateContent, embedded = false }: Curios
         <label>
           <span>Categoria</span>
           <select onChange={(event) => setCategory(event.target.value)} value={category}>
-            {categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
         <label className="curiosity-topic">
           <span>Tema opcional</span>
           <input
             onChange={(event) => setTopic(event.target.value)}
-            placeholder="Ex.: One Piece, dublagem, RPG de mesa…"
+            placeholder={profile.examples.curiosityTopicPlaceholder}
             type="text"
             value={topic}
           />

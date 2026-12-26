@@ -9,7 +9,13 @@ import { publicBaseUrl } from './config.mjs';
 import { databaseConfigured } from './db.mjs';
 import { fetchFeed, mapWithConcurrency } from './feeds.mjs';
 import { instagramStatus, publishToInstagram, verifyInstagram, PublishError } from './instagram.mjs';
-import { getSettingsView, saveInstagramConfig } from './settings.mjs';
+import {
+  getEditorialProfile,
+  getEditorialView,
+  getSettingsView,
+  saveEditorialProfile,
+  saveInstagramConfig,
+} from './settings.mjs';
 import {
   absoluteMediaUrl,
   imageMaxMb,
@@ -43,12 +49,13 @@ import {
   markPublishResult,
   releasePublicationClaim,
   markSourceSync,
+  rescoreActiveSourceItems,
   storeSourceItems,
   updateContentItemDetails,
   updateContentSchedule,
   updateContentItemStatus,
 } from './repository.mjs';
-import { findSource, sourceCategories, sources } from './sources.mjs';
+import { presetList } from './profiles.mjs';
 import { generateComparison, generateCuriosity, generateStudio } from './studio.mjs';
 import { r2Status, supabaseStatus } from './storage.mjs';
 
@@ -60,23 +67,26 @@ app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
 let sourcesPrepared = null;
-function prepareSources() {
+function prepareSources({ force = false } = {}) {
+  if (force) sourcesPrepared = null;
   if (!sourcesPrepared) {
-    sourcesPrepared = ensureSources().catch((error) => {
-      sourcesPrepared = null;
-      throw error;
-    });
+    sourcesPrepared = getEditorialProfile()
+      .then((profile) => ensureSources(profile))
+      .catch((error) => {
+        sourcesPrepared = null;
+        throw error;
+      });
   }
   return sourcesPrepared;
 }
 
-async function syncOneSource(source, { limit = 15 } = {}) {
+async function syncOneSource(source, { limit = 15, profile = null } = {}) {
   if (!source || source.type !== 'rss' || source.status !== 'active') {
     return { sourceId: source?.id ?? 'desconhecida', skipped: true };
   }
   try {
     const { items } = await fetchFeed(source, { limit });
-    const stored = await storeSourceItems(source.id, items);
+    const stored = await storeSourceItems(source.id, items, profile ?? await getEditorialProfile());
     await markSourceSync(source.id, { itemCount: items.length });
     return {
       sourceId: source.id,
@@ -104,8 +114,9 @@ async function syncAll({ limit = 12 } = {}) {
   if (syncInFlight) return syncInFlight;
   syncInFlight = (async () => {
     await prepareSources();
-    const active = sources.filter((source) => source.type === 'rss' && source.status === 'active');
-    const results = await mapWithConcurrency(active, 6, (source) => syncOneSource(source, { limit }));
+    const profile = await getEditorialProfile();
+    const active = profile.sources.filter((source) => source.type === 'rss' && source.status === 'active');
+    const results = await mapWithConcurrency(active, 6, (source) => syncOneSource(source, { limit, profile }));
     return {
       results,
       totals: {
@@ -139,22 +150,51 @@ app.get('/api/health', async (_request, response) => {
     },
     maintenance: maintenanceConfig(),
     autoSyncMinutes: Number(process.env.SYNC_INTERVAL_MINUTES ?? 60),
+    editorial: await getEditorialView(),
   });
+});
+
+app.get('/api/editorial', async (_request, response) => {
+  try {
+    response.json({ profile: await getEditorialView(), presets: presetList });
+  } catch (error) {
+    response.status(500).json({ error: error instanceof Error ? error.message : 'Não foi possível carregar o perfil editorial.' });
+  }
+});
+
+app.put('/api/editorial', async (request, response) => {
+  try {
+    const profile = await saveEditorialProfile(request.body ?? {});
+    if (databaseConfigured) {
+      await prepareSources({ force: true });
+      await rescoreActiveSourceItems(await getEditorialProfile());
+      // Começa a popular o radar do novo nicho sem travar a resposta.
+      syncAll().catch((error) => console.error('[rss] falha ao sincronizar após troca de perfil:', error));
+    }
+    response.json({ profile });
+  } catch (error) {
+    response.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível salvar o perfil editorial.' });
+  }
 });
 
 app.get('/api/sources', async (_request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
   try {
     await prepareSources();
+    const profile = await getEditorialProfile();
     const rows = await listSourceRows();
     const byId = new Map(rows.map((row) => [row.id, row]));
-    const merged = sources.map((source) => ({
+    const merged = profile.sources.map((source) => ({
       ...source,
       ...byId.get(source.id),
       itemCount: byId.get(source.id)?.itemCount ?? 0,
       newCount: byId.get(source.id)?.newCount ?? 0,
     }));
-    response.json({ sources: merged, categories: sourceCategories });
+    response.json({
+      sources: merged,
+      categories: Object.fromEntries(profile.categories.map((category) => [category.id, category.label])),
+      categoryOrder: profile.categoryOrder,
+    });
   } catch {
     response.status(500).json({ error: 'Não foi possível carregar as fontes.' });
   }
@@ -187,7 +227,8 @@ app.post('/api/sources/sync-all', async (_request, response) => {
 
 app.post('/api/sources/:sourceId/sync', async (request, response) => {
   if (!databaseConfigured) return response.status(503).json({ error: 'Banco de dados não configurado.' });
-  const source = findSource(request.params.sourceId);
+  const profile = await getEditorialProfile();
+  const source = profile.sources.find((item) => item.id === request.params.sourceId);
   if (!source) return response.status(404).json({ error: 'Fonte não encontrada.' });
   if (source.type !== 'rss') return response.status(409).json({ error: 'Esta fonte não usa RSS automático.' });
 
@@ -441,7 +482,8 @@ app.post('/api/ai/generate', async (request, response) => {
 
 app.post('/api/curiosity', async (request, response) => {
   try {
-    const category = String(request.body?.category ?? 'geek').trim();
+    const profile = await getEditorialProfile();
+    const category = String(request.body?.category ?? profile.defaultCategory).trim();
     const topic = String(request.body?.topic ?? '').trim();
     const curiosity = await generateCuriosity({ category, topic });
     response.json({ curiosity });
@@ -452,7 +494,8 @@ app.post('/api/curiosity', async (request, response) => {
 
 app.post('/api/comparison', async (request, response) => {
   try {
-    const category = String(request.body?.category ?? 'geek').trim();
+    const profile = await getEditorialProfile();
+    const category = String(request.body?.category ?? profile.defaultCategory).trim();
     const left = String(request.body?.left ?? '').trim();
     const right = String(request.body?.right ?? '').trim();
     if (!left || !right) {

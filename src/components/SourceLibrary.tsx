@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ignoreRadarItem, loadRadar, loadSources, syncAllSources, syncSource } from '../api';
+import { useEditorial } from '../editorial';
 import type { NewsSource, RadarItem } from '../types';
 
 type SourceLibraryProps = {
@@ -16,8 +17,6 @@ const fallbackCategories: Record<string, string> = {
   geek: 'Cultura pop',
   official: 'Fontes primárias',
 };
-
-const categoryOrder = ['anime', 'games', 'cinema', 'comics', 'tech', 'geek', 'official'];
 
 function relativeDate(value?: string | null) {
   if (!value) return 'nunca';
@@ -39,8 +38,10 @@ function feedDate(value?: string | null) {
 }
 
 export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibraryProps) {
+  const { profile } = useEditorial();
   const [sources, setSources] = useState<NewsSource[]>([]);
   const [categories, setCategories] = useState<Record<string, string>>(fallbackCategories);
+  const [categoryOrder, setCategoryOrder] = useState<string[]>(profile.categoryOrder);
   const [radar, setRadar] = useState<RadarItem[]>([]);
   const [tab, setTab] = useState<'radar' | 'fontes'>('radar');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -58,6 +59,7 @@ export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibra
       const payload = await loadSources();
       setSources(payload.sources);
       setCategories({ ...fallbackCategories, ...payload.categories });
+      if (payload.categoryOrder?.length) setCategoryOrder(payload.categoryOrder);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Não foi possível carregar as fontes.');
     }
@@ -81,7 +83,7 @@ export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibra
       setRadar(items);
       setLoadingRadar(false);
       setMessage(items.length
-        ? `${items.length} manchetes no radar${includeAll ? ' (incluindo temas fora do nicho)' : ' de cultura geek'}. Escolha uma para virar pauta.`
+        ? `${items.length} manchetes no radar${includeAll ? ' (incluindo temas fora do nicho)' : ` de ${profile.label.toLowerCase()}`}. Escolha uma para virar pauta.`
         : 'Nenhuma manchete neste filtro ainda. Clique em "Atualizar todos" para buscar agora.');
     }).catch((error) => {
       if (!current) return;
@@ -163,13 +165,15 @@ export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibra
     }))
     .filter((group) => group.items.length > 0);
 
+  const categoryEmoji = Object.fromEntries(profile.categories.map((category) => [category.id, category.emoji]));
+
   return (
     <section className="sources-view" aria-label="Central de fontes">
       <header className="sources-header">
         <div>
           <p className="eyebrow">RADAR DE NOTÍCIAS</p>
           <h2>O furo chega primeiro aqui</h2>
-          <p>Feeds oficiais e portais de cultura geek alimentam a fila. A revisão humana confirma fatos, direitos e ângulo antes de publicar.</p>
+          <p>Feeds e fontes do seu nicho alimentam a fila. A revisão humana confirma fatos, direitos e ângulo antes de publicar.</p>
         </div>
         <div className="sources-header-actions">
           <button className="primary-button" disabled={busy === 'all'} onClick={handleSyncAll} type="button">
@@ -201,7 +205,7 @@ export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibra
               <input checked={unusedOnly} onChange={(event) => setUnusedOnly(event.target.checked)} type="checkbox" />
               Só manchetes sem pauta
             </label>
-            <label className="radar-check" title="Carros, imóveis, finanças, política e esportes ficam ocultos por padrão.">
+            <label className="radar-check" title={profile.offTopicHint}>
               <input checked={includeAll} onChange={(event) => setIncludeAll(event.target.checked)} type="checkbox" />
               Mostrar temas fora do nicho
             </label>
@@ -212,7 +216,7 @@ export function SourceLibrary({ onCreateFromRadar, onStatsChanged }: SourceLibra
               {radar.map((item) => (
                 <article className={item.used ? 'radar-card used' : 'radar-card'} key={item.id}>
                   <div className="radar-thumb">
-                    {item.imageUrl ? <img alt="" loading="lazy" referrerPolicy="no-referrer" src={item.imageUrl} /> : <span aria-hidden="true">{item.category === 'games' ? '🎮' : item.category === 'anime' ? '⛩️' : item.category === 'cinema' ? '🎬' : item.category === 'comics' ? '💥' : '✦'}</span>}
+                    {item.imageUrl ? <img alt="" loading="lazy" referrerPolicy="no-referrer" src={item.imageUrl} /> : <span aria-hidden="true">{categoryEmoji[item.category] ?? profile.emoji ?? '✦'}</span>}
                     <small>{categories[item.category] ?? item.category}</small>
                   </div>
                   <div className="radar-copy">

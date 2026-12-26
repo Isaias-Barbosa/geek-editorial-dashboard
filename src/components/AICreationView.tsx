@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { generateAiContent, uploadMedia } from '../api';
 import type { CreateContentInput } from '../api';
+import { useEditorial } from '../editorial';
 import { ArtEditor } from './ArtEditor';
 import type { PublishingSuggestion } from '../suggestion';
 import type { ArtDocument, ContentFormat, ContentItem, StudioResult } from '../types';
@@ -20,15 +21,9 @@ const formatOptions: Array<{ label: ContentFormat; api: CreateContentInput['cont
   { label: 'Arte', api: 'art' },
 ];
 
-const ideaPrompts = [
-  'Curiosidades de bastidores que pouca gente conhece',
-  'Comparativo entre dois clássicos da cultura geek',
-  'Notícia recente explicada em 5 slides',
-  'Lista de recomendações para começar em um gênero',
-  'Mito x verdade sobre produção de games e animes',
-];
-
 export function AICreationView({ items, suggestion, onCreate, onSelect }: AICreationViewProps) {
+  const { profile } = useEditorial();
+  const ideaPrompts = profile.examples.ideaPrompts;
   const [topic, setTopic] = useState('');
   const [angle, setAngle] = useState('');
   const [format, setFormat] = useState<ContentFormat>('Carrossel');
@@ -209,7 +204,7 @@ export function AICreationView({ items, suggestion, onCreate, onSelect }: AICrea
             <span>Tema</span>
             <textarea
               onChange={(event) => setTopic(event.target.value)}
-              placeholder="Ex.: como os estúdios escolhem o opening de um anime"
+              placeholder={`Ex.: ${profile.examples.ideaPrompts[0] ?? 'uma ideia para o seu próximo post'}`}
               rows={3}
               value={topic}
             />

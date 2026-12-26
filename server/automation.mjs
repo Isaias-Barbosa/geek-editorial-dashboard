@@ -5,6 +5,7 @@ import {
   listRadarItems,
   updateContentItemDetails,
 } from './repository.mjs';
+import { getEditorialProfile } from './settings.mjs';
 import { generateStudio } from './studio.mjs';
 
 // Automação de CRIAÇÃO: transforma manchetes do radar em rascunhos para revisão.
@@ -79,6 +80,7 @@ export async function saveAutomationConfig({ enabled, limit, withAi } = {}) {
 export async function createRadarDrafts({ limit = 2, withAi = true } = {}) {
   if (!databaseConfigured) throw new Error('Banco de dados não configurado.');
   const safeLimit = Math.min(Math.max(Number(limit) || 2, 1), 5);
+  const profile = await getEditorialProfile();
   const candidates = await listRadarItems({ onlyUnused: true, limit: 40 });
   const picked = candidates
     .filter((item) => item.title && item.url)
@@ -93,7 +95,7 @@ export async function createRadarDrafts({ limit = 2, withAi = true } = {}) {
       const title = String(item.title).slice(0, 180);
       const brief = item.summary
         ? String(item.summary).slice(0, 1200)
-        : `Pauta sugerida pelo radar a partir de ${item.sourceName}. Confira a fonte, defina o ângulo e revise antes de publicar.`;
+        : `Pauta sugerida pelo radar de ${profile.label} a partir de ${item.sourceName}. Confira a fonte, defina o ângulo e revise antes de publicar.`;
       let content = await createContentItem({
         title,
         contentType: 'news',

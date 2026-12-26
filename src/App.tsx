@@ -37,6 +37,8 @@ import { Sidebar } from './components/Sidebar';
 import { SourceLibrary } from './components/SourceLibrary';
 import { StatsView } from './components/StatsView';
 import { getPublishingSuggestion } from './suggestion';
+import { useEditorial } from './editorial';
+import type { EditorialSaveInput } from './editorial';
 import type {
   AutomationConfig,
   ComparisonResult,
@@ -54,6 +56,7 @@ import type {
 } from './types';
 
 export default function App() {
+  const { profile: editorialProfile, saveProfile: saveEditorialProfile } = useEditorial();
   const [items, setItems] = useState<ContentItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<ContentItem | null>(null);
   const [currentView, setCurrentView] = useState('Visão geral');
@@ -142,6 +145,24 @@ export default function App() {
     ]);
     setSettings(loaded);
     if (status) setInstagram(status);
+  }
+
+  async function handleSaveEditorial(input: EditorialSaveInput) {
+    const saved = await saveEditorialProfile(input);
+    setFeedback(`Perfil editorial salvo: ${saved.brandName}. Atualizando radar e fontes…`);
+    try {
+      const [content, loadedStats, healthStatus] = await Promise.all([
+        loadContent().catch(() => items),
+        loadStats().catch(() => null),
+        loadHealth().catch(() => null),
+      ]);
+      setItems(content);
+      if (loadedStats) setStats(loadedStats);
+      if (healthStatus) setHealth(healthStatus);
+      setFeedback(`Painel adaptado para ${saved.label}. As fontes do novo nicho estão sendo sincronizadas.`);
+    } catch {
+      setFeedback(`Perfil salvo para ${saved.label}. Recarregue a página se algum dado não atualizar.`);
+    }
   }
 
   async function createFromRadarItem(itemId: string) {
@@ -504,6 +525,7 @@ export default function App() {
             onRefresh={refreshSettings}
             onSave={handleSaveSettings}
             onSaveAutomation={handleSaveAutomation}
+            onSaveEditorial={handleSaveEditorial}
             settings={settings}
           />
         ) : (

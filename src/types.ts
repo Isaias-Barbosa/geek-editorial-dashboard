@@ -325,6 +325,69 @@ export type MaintenanceStatus = MaintenanceConfig & {
   };
 };
 
+export type EditorialCategory = {
+  id: string;
+  label: string;
+  emoji: string;
+};
+
+export type EditorialTheme = {
+  lime: string;
+  cyan: string;
+  coral: string;
+  violet: string;
+};
+
+export type EditorialPreset = {
+  id: string;
+  label: string;
+  emoji: string;
+  description: string;
+};
+
+export type EditorialProfile = {
+  niche: string;
+  label: string;
+  emoji: string;
+  description: string;
+  brandName: string;
+  handle: string;
+  country: string;
+  initials: string;
+  brandWords: [string, string];
+  tone: string;
+  audience: string;
+  cta: string;
+  theme: EditorialTheme;
+  categories: EditorialCategory[];
+  categoryOrder: string[];
+  signatureTags: string[];
+  topics: string[];
+  customKeywords: string[];
+  customExcludeKeywords: string[];
+  customFeeds: Array<{ name: string; url: string }>;
+  sourceCount: number;
+  form: {
+    brandName: string;
+    handle: string;
+    country: string;
+    topics: string;
+    customKeywords: string;
+    customExcludeKeywords: string;
+    customFeeds: Array<{ name: string; url: string; category?: string }>;
+  };
+  examples: {
+    title: string;
+    hashtags: string;
+    ideaPrompts: string[];
+    curiosityTopicPlaceholder: string;
+    comparisonSuggestions: string[];
+    categoryLabel: string;
+  };
+  offTopicHint: string;
+  settingsStep: string;
+};
+
 export type HealthStatus = {
   status: string;
   databaseConfigured: boolean;
@@ -332,6 +395,7 @@ export type HealthStatus = {
   media: MediaHealth;
   maintenance: MaintenanceConfig;
   autoSyncMinutes: number;
+  editorial: EditorialProfile;
 };
 
 export type AutomationConfig = {

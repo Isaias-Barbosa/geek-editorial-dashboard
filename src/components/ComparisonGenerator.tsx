@@ -1,15 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { generateComparison } from '../api';
+import { useEditorial } from '../editorial';
 import type { ComparisonResult } from '../types';
-
-const categories = [
-  ['anime', 'Anime e mangá'],
-  ['games', 'Games'],
-  ['cinema', 'Cinema e séries'],
-  ['comics', 'Quadrinhos'],
-  ['tech', 'Tecnologia'],
-  ['geek', 'Cultura pop'],
-];
 
 type ComparisonGeneratorProps = {
   onCreateContent: (comparison: ComparisonResult) => Promise<void>;
@@ -23,7 +15,10 @@ function winnerLabel(winner: ComparisonResult['criteria'][number]['winner']) {
 }
 
 export function ComparisonGenerator({ onCreateContent, embedded = false }: ComparisonGeneratorProps) {
-  const [category, setCategory] = useState('anime');
+  const { profile } = useEditorial();
+  const categories = profile.categories.filter((category) => category.id !== 'official');
+  const defaultCategory = categories[0]?.id ?? profile.categoryOrder[0] ?? 'geral';
+  const [category, setCategory] = useState(defaultCategory);
   const [left, setLeft] = useState('');
   const [right, setRight] = useState('');
   const [result, setResult] = useState<ComparisonResult | null>(null);
@@ -31,6 +26,10 @@ export function ComparisonGenerator({ onCreateContent, embedded = false }: Compa
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!categories.some((item) => item.id === category)) setCategory(defaultCategory);
+  }, [categories, category, defaultCategory]);
 
   async function handleGenerate() {
     if (!left.trim() || !right.trim()) {
@@ -90,14 +89,14 @@ export function ComparisonGenerator({ onCreateContent, embedded = false }: Compa
         <label>
           <span>Categoria</span>
           <select onChange={(event) => setCategory(event.target.value)} value={category}>
-            {categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
         <label>
           <span>Lado A</span>
           <input
             onChange={(event) => setLeft(event.target.value)}
-            placeholder="Ex.: PlayStation 5"
+            placeholder={`Ex.: ${profile.examples.comparisonSuggestions[0] ?? 'Opção A'}`}
             type="text"
             value={left}
           />
@@ -106,7 +105,7 @@ export function ComparisonGenerator({ onCreateContent, embedded = false }: Compa
           <span>Lado B</span>
           <input
             onChange={(event) => setRight(event.target.value)}
-            placeholder="Ex.: Xbox Series X"
+            placeholder={`Ex.: ${profile.examples.comparisonSuggestions[1] ?? 'Opção B'}`}
             type="text"
             value={right}
           />

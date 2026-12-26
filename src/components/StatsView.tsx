@@ -1,3 +1,4 @@
+import { useEditorial } from '../editorial';
 import type { HealthStatus, InstagramStatus, MaintenanceStatus, Stats } from '../types';
 
 type StatsViewProps = {
@@ -15,16 +16,6 @@ const formatLabels: Record<string, string> = {
   news: 'Notícia',
   comparison: 'Comparativo',
   art: 'Arte',
-};
-
-const categoryLabels: Record<string, string> = {
-  anime: 'Anime e mangá',
-  games: 'Games',
-  cinema: 'Cinema e séries',
-  comics: 'Quadrinhos',
-  tech: 'Tecnologia',
-  geek: 'Cultura pop',
-  official: 'Fontes primárias',
 };
 
 function formatBytes(bytes: number) {
@@ -47,7 +38,10 @@ function formatWhen(value?: string | null) {
 }
 
 export function StatsView({ stats, instagram, health, maintenance, cleaning, onCleanup }: StatsViewProps) {
+  const { profile } = useEditorial();
   if (!stats) return <p className="empty-state">Carregando métricas…</p>;
+
+  const categoryLabels = Object.fromEntries(profile.categories.map((category) => [category.id, category.label]));
 
   const totalByFormat = stats.byFormat.reduce((total, row) => total + row.count, 0) || 1;
   const totalByCategory = stats.byCategory.reduce((total, row) => total + row.count, 0) || 1;
@@ -170,8 +164,8 @@ export function StatsView({ stats, instagram, health, maintenance, cleaning, onC
 
         <article className="stats-panel">
           <div className="stats-panel-heading"><h3>Fontes ativas</h3><span>{stats.activeSources}</span></div>
-          <p>{stats.radarTotal} manchetes já passaram pelo radar. A sincronização automática roda a cada 60 minutos enquanto o servidor estiver ligado.</p>
-          <p className="muted">Novas fontes entram pelo catálogo em <code>server/sources.mjs</code>. Toda manchete é referência, nunca texto final.</p>
+          <p>{stats.radarTotal} manchetes já passaram pelo radar. A sincronização automática roda a cada {health?.autoSyncMinutes ?? 60} minutos enquanto o servidor estiver ligado.</p>
+          <p className="muted">Fontes e tópicos são definidos no Perfil editorial em Configurações. Toda manchete é referência, nunca texto final.</p>
         </article>
       </div>
     </section>

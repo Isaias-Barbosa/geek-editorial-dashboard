@@ -3,7 +3,7 @@ import Parser from 'rss-parser';
 const parser = new Parser({
   timeout: 18_000,
   headers: {
-    'User-Agent': 'Mozilla/5.0 (compatible; NexoGeek/1.0; +https://github.com/Isaias-Barbosa/geek-editorial-dashboard)',
+    'User-Agent': 'Mozilla/5.0 (compatible; EditorialDashboard/1.0)',
     Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
   },
   customFields: {

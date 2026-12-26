@@ -65,6 +65,30 @@ O Railway Free dá só US$ 1/mês de crédito e dorme após 5–10 minutos, ent�
 
 Não é necessário volume: os dados ficam no Neon e os vídeos de Reels podem ir para o Supabase Storage ou o Cloudflare R2. Se o frontend ficar em outro host, `PUBLIC_MEDIA_BASE_URL` precisa apontar para o servidor da API, porque `/media/:id` é servido por ele.
 
+## White-label (novo)
+
+O painel agora é configurável por página. Em **Configurações → Perfil editorial** você define:
+
+- **Tipo de página**: preset pronto (`Cultura geek`, `Gatos`, `Carros`) ou `Personalizado`.
+- **Nome da página** e **@handle**: mudam a marca na sidebar, no preview do Instagram, no editor de arte e nos prompts da IA.
+- **Tópicos/palavras-chave**: alimentam o radar (Google News RSS) e o filtro de afinidade.
+- **Exclusões**: removem assuntos indesejados do radar.
+- **Feeds RSS personalizados**: uma linha por feed (`Nome | https://...`).
+
+Ao salvar, o backend grava o perfil em `app_settings` (`editorial_profile`), atualiza as fontes ativas, reavalia os scores das manchetes existentes e dispara uma sincronização em background. Pautas e publicações antigas não são apagadas; fontes do nicho anterior são desativadas.
+
+API:
+
+- `GET /api/editorial` — perfil atual + presets.
+- `PUT /api/editorial` — salva o perfil e reaplica o nicho.
+
+Env opcional (bootstrap do perfil padrão):
+
+```env
+EDITORIAL_NICHE=geek   # geek | cats | cars | custom
+EDITORIAL_BRAND_NAME=Minha Página
+```
+
 ## O que já funciona
 
 - **Radar de notícias** com 55 feeds RSS ativos de anime, games, cinema/séries, quadrinhos, tecnologia e cultura pop.

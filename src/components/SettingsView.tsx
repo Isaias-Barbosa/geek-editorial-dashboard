@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { verifyInstagram } from '../api';
-import type { AutomationConfig, HealthStatus, InstagramConnection, InstagramStatus, Settings } from '../types';
+import { useEditorial } from '../editorial';
+import type { EditorialSaveInput } from '../editorial';
+import type { AutomationConfig, EditorialPreset, HealthStatus, InstagramConnection, InstagramStatus, Settings } from '../types';
 
 type SettingsViewProps = {
   settings: Settings | null;
@@ -12,14 +14,10 @@ type SettingsViewProps = {
   onSaveAutomation: (input: { enabled?: boolean; limit?: number; withAi?: boolean }) => Promise<void>;
   onGenerateDrafts: () => Promise<void>;
   onRefresh: () => Promise<void>;
+  onSaveEditorial: (input: EditorialSaveInput) => Promise<void>;
 };
 
-const systemSteps = [
-  {
-    step: '01',
-    title: 'Radar de fontes',
-    text: 'Feeds RSS e fontes oficiais trazem manchetes de anime, games, cinema, quadrinhos e tecnologia. Você escolhe o que vira pauta.',
-  },
+const staticSteps = [
   {
     step: '02',
     title: 'Criação manual ou com IA',
@@ -52,7 +50,8 @@ function sourceLabel(source?: string) {
   return 'não configurado';
 }
 
-export function SettingsView({ settings, instagram, health, automation, generatingDrafts, onSave, onSaveAutomation, onGenerateDrafts, onRefresh }: SettingsViewProps) {
+export function SettingsView({ settings, instagram, health, automation, generatingDrafts, onSave, onSaveAutomation, onGenerateDrafts, onRefresh, onSaveEditorial }: SettingsViewProps) {
+  const { profile, presets } = useEditorial();
   const [userId, setUserId] = useState(settings?.instagramUserId ?? '');
   const [accessToken, setAccessToken] = useState('');
   const [graphVersion, setGraphVersion] = useState(settings?.instagramGraphVersion ?? 'v23.0');
@@ -62,11 +61,33 @@ export function SettingsView({ settings, instagram, health, automation, generati
   const [connection, setConnection] = useState<InstagramConnection | null>(null);
   const [message, setMessage] = useState('Configure a conta que vai publicar. O token nunca volta em claro para o navegador.');
 
+  const [niche, setNiche] = useState(profile.niche);
+  const [brandName, setBrandName] = useState(profile.form.brandName);
+  const [handle, setHandle] = useState(profile.form.handle);
+  const [country, setCountry] = useState(profile.form.country);
+  const [topics, setTopics] = useState(profile.form.topics);
+  const [customKeywords, setCustomKeywords] = useState(profile.form.customKeywords);
+  const [customExcludeKeywords, setCustomExcludeKeywords] = useState(profile.form.customExcludeKeywords);
+  const [customFeedsText, setCustomFeedsText] = useState(profile.form.customFeeds.map((feed) => `${feed.name} | ${feed.url}`).join('\n'));
+  const [savingEditorial, setSavingEditorial] = useState(false);
+  const [editorialMessage, setEditorialMessage] = useState('Escolha o nicho da página. O radar, as categorias e a IA passam a seguir essa identidade.');
+
   useEffect(() => {
     if (!settings) return;
     setUserId(settings.instagramUserId);
     setGraphVersion(settings.instagramGraphVersion);
   }, [settings]);
+
+  useEffect(() => {
+    setNiche(profile.niche);
+    setBrandName(profile.form.brandName);
+    setHandle(profile.form.handle);
+    setCountry(profile.form.country);
+    setTopics(profile.form.topics);
+    setCustomKeywords(profile.form.customKeywords);
+    setCustomExcludeKeywords(profile.form.customExcludeKeywords);
+    setCustomFeedsText(profile.form.customFeeds.map((feed) => `${feed.name} | ${feed.url}`).join('\n'));
+  }, [profile]);
 
   async function handleSave() {
     setSaving(true);
@@ -115,8 +136,43 @@ export function SettingsView({ settings, instagram, health, automation, generati
     }
   }
 
+  async function handleSaveEditorial() {
+    setSavingEditorial(true);
+    setEditorialMessage('Salvando perfil editorial e preparando as fontes do nicho…');
+    try {
+      const customFeeds = customFeedsText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const [name, ...rest] = line.includes('|') ? line.split('|') : [line, line];
+          return { name: name.trim(), url: rest.join('|').trim() };
+        })
+        .filter((item) => item.url);
+      await onSaveEditorial({
+        niche,
+        brandName,
+        handle,
+        country,
+        topics,
+        customKeywords,
+        customExcludeKeywords,
+        customFeeds,
+      });
+      setEditorialMessage('Perfil editorial salvo. O painel foi adaptado para o novo nicho.');
+    } catch (error) {
+      setEditorialMessage(error instanceof Error ? error.message : 'Não foi possível salvar o perfil editorial.');
+    } finally {
+      setSavingEditorial(false);
+    }
+  }
+
   const configured = settings?.instagramConfigured ?? instagram?.configured ?? false;
   const mediaOrigin = settings?.publicOrigin ?? health?.media.publicOrigin ?? null;
+  const systemSteps = [
+    { step: '01', title: 'Radar de fontes', text: profile.settingsStep },
+    ...staticSteps,
+  ];
 
   return (
     <section className="settings-view">
@@ -140,6 +196,74 @@ export function SettingsView({ settings, instagram, health, automation, generati
 
       <div className="settings-layout">
         <div className="settings-form-card">
+          <div className="manual-card-heading">
+            <div>
+              <p className="eyebrow">PERFIL EDITORIAL</p>
+              <h3>Identidade e nicho da página</h3>
+            </div>
+            <span className="manual-step">white-label</span>
+          </div>
+
+          <div className="preset-grid" aria-label="Tipos de página">
+            {presets.map((preset) => (
+              <button
+                className={niche === preset.id ? 'preset-card active' : 'preset-card'}
+                key={preset.id}
+                onClick={() => setNiche(preset.id)}
+                type="button"
+              >
+                <strong>{preset.emoji} {preset.label}</strong>
+                <small>{preset.description}</small>
+              </button>
+            ))}
+          </div>
+
+          <div className="form-grid two">
+            <label className="field">
+              <span>Nome da página</span>
+              <input onChange={(event) => setBrandName(event.target.value)} placeholder="Ex.: Clube dos Gatos" value={brandName} />
+            </label>
+            <label className="field">
+              <span>@handle do Instagram</span>
+              <input onChange={(event) => setHandle(event.target.value)} placeholder="Ex.: clubedosgatos" value={handle} />
+            </label>
+          </div>
+
+          <label className="field">
+            <span>País / idioma principal</span>
+            <input onChange={(event) => setCountry(event.target.value)} placeholder="Brasil" value={country} />
+          </label>
+
+          <label className="field">
+            <span>Tópicos do radar (separados por vírgula)</span>
+            <textarea onChange={(event) => setTopics(event.target.value)} placeholder="Ex.: gatos, adoção de gatos, saúde felina" rows={2} value={topics} />
+            <small>Usados para buscas no Google News e para adaptar a IA ao seu nicho.</small>
+          </label>
+
+          <label className="field">
+            <span>Palavras-chave extras (opcional)</span>
+            <input onChange={(event) => setCustomKeywords(event.target.value)} placeholder="Ex.: persa, siamês, ração, veterinário" value={customKeywords} />
+          </label>
+
+          <label className="field">
+            <span>Palavras para excluir do radar (opcional)</span>
+            <input onChange={(event) => setCustomExcludeKeywords(event.target.value)} placeholder="Ex.: cachorro, política, futebol" value={customExcludeKeywords} />
+          </label>
+
+          <label className="field">
+            <span>Feeds RSS personalizados (um por linha: Nome | URL)</span>
+            <textarea onChange={(event) => setCustomFeedsText(event.target.value)} placeholder={'Meu blog | https://exemplo.com/feed/'} rows={4} value={customFeedsText} />
+            <small>No modo personalizado, esses feeds viram as fontes do radar. Em outros modos, complementam os tópicos.</small>
+          </label>
+
+          <p className="settings-message" role="status">{editorialMessage}</p>
+
+          <button className="primary-button full-width" disabled={savingEditorial} onClick={handleSaveEditorial} type="button">
+            {savingEditorial ? 'Salvando perfil…' : 'Salvar perfil editorial'}
+          </button>
+
+          <div className="settings-divider" aria-hidden="true" />
+
           <div className="manual-card-heading">
             <div>
               <p className="eyebrow">CONTA DE PUBLICAÇÃO</p>
